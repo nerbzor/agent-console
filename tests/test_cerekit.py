@@ -100,6 +100,36 @@ class TestModel(unittest.TestCase):
         self.assertEqual((r["ok"], r["error"]), (False, "HTTP 404: model not found"))
 
 
+class DepositBalance(unittest.TestCase):
+    OWNER = bytes(range(32))  # synthetic account
+
+    def _raw(self, data, result_tag=0, flags=0):
+        c = cerekit._compact
+        head = c(5) + c(6) + c(7) + c(8) + b"\x01" + bytes(16) + c(0)  # gas weights, storage deposit, no debug msg
+        if result_tag:
+            return head + b"\x01\x00\x00"
+        return head + b"\x00" + flags.to_bytes(4, "little") + c(len(data)) + data
+
+    def test_request_layout(self):
+        req = cerekit.get_balance_request(self.OWNER)
+        self.assertEqual(req[:32], self.OWNER)
+        self.assertEqual(req[32:64].hex(), cerekit.DEPOSIT_CONTRACT)
+        self.assertEqual(req[-36:], cerekit.GET_BALANCE + self.OWNER)
+
+    def test_some_ledger(self):
+        led = b"\x00\x01" + self.OWNER + (30 * 10**10).to_bytes(16, "little") + (25 * 10**10).to_bytes(16, "little") + b"\x00"
+        self.assertEqual(cerekit.parse_balance_result(self._raw(led), self.OWNER), {"total": 30 * 10**10, "active": 25 * 10**10})
+
+    def test_no_ledger_is_zero(self):
+        self.assertEqual(cerekit.parse_balance_result(self._raw(b"\x00\x00"), self.OWNER), {"active": 0, "total": 0})
+
+    def test_other_owner_or_failure_raises(self):
+        led = b"\x00\x01" + bytes(32) + bytes(33)
+        for raw in (self._raw(led), self._raw(b"", result_tag=1), self._raw(b"\x00\x00", flags=1)):
+            with self.assertRaises(ValueError):
+                cerekit.parse_balance_result(raw, self.OWNER)
+
+
 class Starters(unittest.TestCase):
     def test_starters_validate_and_are_listed(self):
         try:
