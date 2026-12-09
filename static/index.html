@@ -305,7 +305,14 @@
           <div class="hint">Each profile keeps its own login, so you can switch between accounts. “default” is the login in <span class="code">~/.agent-console/cere</span>, or your terminal’s <span class="code">cere</span> login if you started with <span class="code">CERE_CONFIG_DIR</span>.</div>
         </section>
         <section class="card">
-          <h3>Sign in</h3>
+          <h3 id="signHead">Sign in</h3>
+          <div id="signedIn" class="row" hidden>
+            <span class="grow" id="signedInText"></span>
+            <button class="btn quiet small" id="signAgain" title="Sign in again, e.g. to extend the login or use another wallet">Sign in again</button>
+            <button class="btn danger" id="signOut">Sign out</button>
+          </div>
+          <div id="signExpired" class="hint bad" hidden></div>
+          <div id="signForm">
           <div class="row"><select id="days" style="width:auto"><option value="1">For 1 day</option><option value="7" selected>For 7 days</option><option value="30">For 30 days</option></select>
             <button class="btn primary" id="signIn">Sign in with wallet</button></div>
           <div id="signFlow" class="subform" hidden>
@@ -316,9 +323,10 @@
           </div>
           <details><summary class="hint" style="cursor:pointer">Use an access token instead</summary>
             <div class="row" style="margin-top:8px"><input type="password" id="token" class="grow" autocomplete="off" placeholder="Access token from Developer Console"><button class="btn" id="useToken">Sign in</button></div></details>
-          <div class="row"><button class="btn" id="modelKey" title="Copies your login into the ddc-inference secret that agents use to call the model">Refresh model key</button>
-            <button class="btn quiet" id="signOut">Sign out</button></div>
-          <div class="hint">Agents call the model with a key copied from your login. Refresh it after signing in, or runs fail once the old login expires.</div>
+          </div>
+          <details id="modelKeyBox" hidden><summary class="hint" style="cursor:pointer">Model key for runs started outside the bench</summary>
+            <div class="hint" style="margin:8px 0">Runs from the bench use your login as the model key. Runs started elsewhere (the CLI, a schedule) use the stored <span class="code">ddc-inference</span> secret: copy your current login into it.</div>
+            <button class="btn small" id="modelKey">Copy login into ddc-inference</button></details>
         </section>
         <section class="card">
           <h3>Agents in your bucket</h3>
@@ -535,6 +543,14 @@ async function loadAccount() {
       if (a.active !== "default") txt = `${a.active}: ` + txt;
     }
     $("acctPip").className = "pip " + cls; $("acctText").textContent = txt;
+    const expired = me.signed_in && me.expires_at && Date.parse(me.expires_at) <= Date.now();
+    const live = me.signed_in && !expired;
+    $("signedIn").hidden = !live; $("modelKeyBox").hidden = !live;
+    $("signedInText").textContent = live ? `Signed in to bucket ${me.bucket}${me.expires_at ? `, until ${new Date(me.expires_at).toLocaleString()} (${left(me.expires_at)})` : ""}` : "";
+    $("signExpired").hidden = !expired;
+    $("signExpired").textContent = expired ? `Your login expired on ${new Date(me.expires_at).toLocaleString()}. Sign in again to run agents.` : "";
+    $("signHead").textContent = live ? "Signed in" : expired ? "Sign in again" : "Sign in";
+    if (live && !signingAgain) $("signForm").hidden = true; else $("signForm").hidden = false;
     if (me.signed_in) loadBalance(txt);
     return me;
   } catch (e) { $("acctText").textContent = "Login check failed"; $("acctPip").className = "pip bad"; }
@@ -557,9 +573,14 @@ async function loadSecretList() {
     $("secretList").innerHTML = secrets.length ? secrets.map(s => `<div class="item"><div class="grow"><div class="name">${esc(s.name)}</div>
       <div class="sub">${esc((s.hosts || []).join(", "))}${s.header ? ", header " + esc(s.header) : ""}</div></div>
       <span class="tag">${s.agent ? "agent " + esc(s.agent) : "bucket"}</span></div>`).join("") : "No secrets stored yet.";
-  } catch (e) { $("secretList").textContent = e.message; }
+  } catch (e) {
+    $("secretList").innerHTML = /404/.test(e.message)
+      ? `<span class="bad">Cere's secrets service isn't answering (404).</span> Agent runs may fail with "credential lookup failed" until Cere fixes it.`
+      : `<span class="bad">${esc(e.message)}</span>`;
+  }
 }
 async function afterLogin(msg) {
+  signingAgain = false;
   toast(msg); const me = await loadAccount(); await Promise.all([loadModels(), loadAgents()]); loadSecretList(); return me;
 }
 $("acctChip").onclick = () => showTab("account");
@@ -572,7 +593,8 @@ $("newProfile").onclick = async () => {
 };
 /* sign-in and S3 forms appear twice (Account tab, first-run dialog); p = id prefix: "" or "w" */
 const pid = (p, id) => $(p ? p + id[0].toUpperCase() + id.slice(1) : id);
-let loginId = null;
+let loginId = null, signingAgain = false;
+$("signAgain").onclick = () => { signingAgain = true; $("signForm").hidden = false; $("signIn").focus(); };
 async function walletStart(p) {
   pid(p, "signIn").disabled = true;
   try {
