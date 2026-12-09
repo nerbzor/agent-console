@@ -178,6 +178,8 @@
   .jrows th { color: var(--muted); font-weight: 500; }
   .console .answer { display: block; margin: 10px 0; padding: 10px 14px; border-left: 2px solid var(--ok);
     background: color-mix(in srgb, var(--ok) 6%, transparent); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
+  .fixrow { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+  .fixrow .bad { color: var(--bad); }
   .fix { display: block; margin: 12px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
     border-radius: 8px; background: color-mix(in srgb, var(--signal) 7%, transparent); font-family: var(--sans); white-space: normal; }
   .fix b { display: block; font-weight: 600; margin-bottom: 2px; color: var(--ink); }
@@ -342,7 +344,7 @@
             <button class="btn small" id="modelKey">Copy login into ddc-inference</button></details>
         </section>
         <section class="card">
-          <h3>Agents in your bucket</h3>
+          <h3 id="s3Card">Agents in your bucket</h3>
           <div class="hint">Listing saved agents needs an S3 credential. Create one in <a href="https://developer.compute.dev.ddcdragon.com/access-tokens?experimental=agents" target="_blank" rel="noopener">Developer Console › Access tokens</a> under “Agent definitions in your bucket”. It works for 24 hours.</div>
           <div class="grid2"><input type="text" id="s3Id" placeholder="Access key ID"><input type="text" id="s3Bucket" placeholder="Bucket name"></div>
           <input type="password" id="s3Secret" autocomplete="off" placeholder="Secret access key">
@@ -685,15 +687,33 @@ async function loadAgents(select) {
     $("agent").innerHTML = agents.map(a => `<option value="${esc(a.name)}">${esc(a.name)} (${esc(a.source.split("+").map(s => label[s] || s).join(" + "))})</option>`).join("")
       || `<option value="">No agents yet: open a file</option>`;
     if (agents.some(a => a.name === want)) $("agent").value = want;
-    $("agentHint").innerHTML = bucket_error && bucket_error.startsWith("NotConfigured")
-      ? `Bucket agents aren't listed: add an S3 credential in <a href="#" id="goAcct">Settings</a>.` : bucket_error ? esc(bucket_error) : "";
-    $("goAcct")?.addEventListener("click", e => { e.preventDefault(); showTab("account"); });
+    if (bucket_error) bucketTrouble($("agentHint"), bucket_error, "Agents in your bucket", () => loadAgents($("agent").value));
+    else $("agentHint").innerHTML = "";
     await onAgent();
   } catch (e) { $("agentHint").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
 }
 /* ---------------- versions: original + v1, v2… kept in the bucket ---------------- */
 let original = null, versionsList = [], curVersion = "original", versionsOk = false;
 const verUrl = (a, n) => `/api/agents/${encodeURIComponent(a)}/versions${n ? "/" + n : ""}`;
+/* bucket problems (listing agents, versions): say what happened and offer the fix */
+function bucketTrouble(el, err, what, retry) {
+  const msg = String(err || "");
+  const missing = /NotConfigured|not_configured|no S3 credential/i.test(msg);
+  const refused = /\b403\b|SignatureDoesNotMatch|InvalidAccessKeyId|ExpiredToken|AccessDenied|s3_denied/i.test(msg);
+  const text = missing ? `${what} need an S3 credential.`
+    : refused ? `Your bucket refused the S3 credential, so ${what.toLowerCase()} can't be read. It lasts 24 hours, or it was replaced; sometimes it's a one-off.`
+    : `${what} couldn't be read: ${msg}`;
+  el.innerHTML = `<div class="fixrow"><span class="${missing ? "" : "bad"}">${esc(text)}</span>
+    <span class="row"><button class="btn small primary" data-fix="s3">${missing ? "Add it in Settings" : "Add a new one in Settings"}</button>
+    ${missing ? "" : `<button class="btn small" data-fix="retry">Try again</button>`}</span></div>`;
+  el.querySelector('[data-fix="s3"]').onclick = openS3Settings;
+  el.querySelector('[data-fix="retry"]')?.addEventListener("click", retry);
+}
+function openS3Settings() {
+  showTab("account");
+  $("s3Card").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("s3Id").focus({ preventScroll: true });
+}
 async function onAgent() {
   const a = $("agent").value;
   if (!a) return;
@@ -709,9 +729,7 @@ async function loadVersions(want) {
   versionsOk = false; versionsList = [];
   try { versionsList = (await api(verUrl(a))).versions; versionsOk = true; $("versionHint").textContent = ""; }
   catch (e) {
-    $("versionHint").innerHTML = e.kind === "not_configured" || e.kind === "s3_denied"
-      ? `Versions are kept in your bucket: add an S3 credential in <a href="#" id="goAcctV">Settings</a>.` : `<span class="bad">Versions: ${esc(e.message)}</span>`;
-    $("goAcctV")?.addEventListener("click", ev => { ev.preventDefault(); showTab("account"); });
+    bucketTrouble($("versionHint"), (e.kind || "") + " " + e.message, "Versions", () => loadVersions(curVersion));
   }
   $("version").innerHTML = `<option value="original">Original</option>` + versionsList.map(v => `<option value="${v.n}">${esc(v.label)}</option>`).join("");
   $("version").value = versionsList.some(v => String(v.n) === String(want)) ? String(want) : "original";
@@ -1313,7 +1331,7 @@ const FIXES = [
   { test: /timeout|timed out|max.?turns/i, make: () => ({ title: "The run hit a limit",
       body: "Give it more turns or time under Limits, or a bigger Machine.", actions: [["Open Limits", () => openSetup("d-limits"), "primary"], ["Open Machine", () => openSetup("d-machine")]] }) },
   { test: /NotConfigured|no S3 credential/i, make: () => ({ title: "No S3 credential",
-      body: "Bucket agents need an S3 credential. Add one in Settings.", actions: [["Open Settings", () => showTab("account"), "primary"]] }) },
+      body: "Bucket agents need an S3 credential. Add one in Settings.", actions: [["Open Settings", openS3Settings, "primary"]] }) },
   { test: /oom_killed|out of memory|memory_reclaimed/i, make: () => ({ title: "The sandbox ran out of memory",
       body: "Pick a bigger Machine and run again.", actions: [["Open Machine", () => openSetup("d-machine"), "primary"]] }) },
 ];
