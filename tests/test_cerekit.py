@@ -69,6 +69,37 @@ class Cerekit(unittest.TestCase):
         self.assertIsNone(cerekit.login_model_secret(FakeCere, other, "login-token"))
 
 
+class TestModel(unittest.TestCase):
+    def _call(self, fake):
+        from unittest import mock
+        with mock.patch("urllib.request.urlopen", fake):
+            return cerekit.test_model("tok", "gemma4_31b")
+
+    def test_ok_reply(self):
+        import io
+
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+
+        def fake(req, timeout):
+            body = json.loads(req.data)
+            self.assertEqual((body["model"], body["max_tokens"]), ("gemma4_31b", 8))
+            self.assertEqual(req.headers["X-api-key"], "tok")
+            return Resp(json.dumps({"content": [{"type": "text", "text": " ok "}]}).encode())
+        r = self._call(fake)
+        self.assertEqual((r["ok"], r["reply"]), (True, "ok"))
+
+    def test_http_error_is_reported_not_raised(self):
+        import io
+        import urllib.error
+
+        def fake(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(b'{"error": {"message": "model not found"}}'))
+        r = self._call(fake)
+        self.assertEqual((r["ok"], r["error"]), (False, "HTTP 404: model not found"))
+
+
 class Starters(unittest.TestCase):
     def test_starters_validate_and_are_listed(self):
         try:
