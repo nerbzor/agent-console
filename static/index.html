@@ -111,6 +111,7 @@
   .tag.warn { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
   .drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; font-size: 13px; }
   .drop.over { border-color: var(--focus); color: var(--ink); }
+  textarea.over { border-color: var(--focus); outline: 2px dashed var(--focus); outline-offset: -4px; }
   .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .preset { text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
   .preset[aria-checked="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 14%, var(--bg)); }
@@ -225,8 +226,13 @@
         </div>
 
         <div>
-          <label class="label" for="input">Task</label>
-          <textarea id="input" placeholder="What should the agent do? ⌘↵ runs it"></textarea>
+          <div class="row" style="justify-content: space-between; margin-bottom: 6px">
+            <label class="label" for="input" style="margin:0">Task</label>
+            <button class="btn quiet small" id="taskFileBtn" title="Fill the task from a text or JSON file">Load file…</button>
+          </div>
+          <input type="file" id="taskFile" accept=".json,.txt,.md,.csv,application/json,text/*" hidden>
+          <textarea id="input" placeholder="What should the agent do? Or drop a file here. ⌘↵ runs it"></textarea>
+          <div class="hint" id="taskHint" hidden></div>
           <div class="row" style="margin-top:10px; justify-content: space-between">
             <button class="btn primary" id="run">Run agent</button>
             <label class="check" title="Show this run next to the selected (or latest) run"><input type="checkbox" id="compare"> Compare with previous run</label>
@@ -722,6 +728,34 @@ async function addSkillFiles(list) {
 }
 $("drop").onclick = () => $("skillFile").click();
 $("drop").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("skillFile").click(); } };
+/* task from a file: drop it on the Task box, or Load file… */
+const TASK_FILE_MAX = 1024 * 1024;
+async function loadTaskFile(f) {
+  if (!f) return;
+  if (f.size > TASK_FILE_MAX) return toast(`${f.name} is over 1 MB; a task that big won't fit the model anyway`);
+  const text = await f.text();
+  let note = "";
+  if (/\.json$/i.test(f.name) || /^\s*[{[]/.test(text)) {
+    try { JSON.parse(text); note = ", valid JSON"; } catch (e) { note = ", not valid JSON: " + e.message; }
+  }
+  $("input").value = text;
+  $("taskHint").textContent = `Loaded ${f.name} (${(f.size / 1024).toFixed(1)} KB${note})`;
+  $("taskHint").className = "hint" + (note.startsWith(", not") ? " bad" : "");
+  $("taskHint").hidden = false;
+  $("input").focus();
+}
+$("taskFileBtn").onclick = () => $("taskFile").click();
+$("taskFile").onchange = e => { loadTaskFile(e.target.files[0]); e.target.value = ""; };
+$("input").addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); $("input").classList.add("over"); } });
+$("input").addEventListener("dragleave", () => $("input").classList.remove("over"));
+$("input").addEventListener("drop", e => {
+  if (!e.dataTransfer.files.length) return;  // dropped text: let the browser insert it
+  e.preventDefault(); $("input").classList.remove("over"); loadTaskFile(e.dataTransfer.files[0]);
+});
+$("input").addEventListener("input", () => { $("taskHint").hidden = true; });
+// a file dropped anywhere else would make the browser open it and leave the page (losing the run view)
+window.addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", e => { if (e.dataTransfer.files.length) e.preventDefault(); });
 $("skillFile").onchange = e => { addSkillFiles(e.target.files); e.target.value = ""; };
 $("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
 $("drop").ondragleave = () => $("drop").classList.remove("over");
