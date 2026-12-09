@@ -992,7 +992,7 @@ function emptyState() {
   $("out").className = "out";
   $("out").innerHTML = `<div class="empty"><h2>Nothing run yet</h2>Pick an agent, write a task and choose Run agent. Its events stream here as they happen.</div>`;
 }
-/* ---------- answer view: Fancy renders JSON as cards and Markdown as text; Raw shows it as returned ---------- */
+/* ---------- answer view: "Markdown" renders JSON as cards and Markdown as text; Raw shows it as returned ---------- */
 function parseJsonAnswer(text) {
   const t = text.trim();
   for (const cand of [t, t.replace(/^```(?:json)?\s*|\s*```$/g, ""), t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)]) {
@@ -1076,7 +1076,7 @@ function answerBlock(col, text, failed) {
   const con = $(col).querySelector(".console");
   const j = parseJsonAnswer(text);
   const box = document.createElement("div"); box.className = "ans";
-  box.innerHTML = `<div class="ansbar" role="group" aria-label="Output view"><button data-v="fancy">Fancy</button><button data-v="raw">Raw</button></div>
+  box.innerHTML = `<div class="ansbar" role="group" aria-label="Output view"><button data-v="fancy">Markdown</button><button data-v="raw">Raw</button></div>
     <div class="fancy"></div><pre class="raw"></pre>`;
   box.querySelector(".fancy").innerHTML = j.ok ? jsonView(j.value) : md(text);
   box.querySelector(".raw").textContent = j.ok ? JSON.stringify(j.value, null, 2) : text;
@@ -1085,11 +1085,11 @@ function answerBlock(col, text, failed) {
     box.querySelector(".fancy").hidden = v !== "fancy"; box.querySelector(".raw").hidden = v !== "raw";
   };
   box.querySelectorAll(".ansbar button").forEach(b => b.onclick = () => {
-    store.set("outputView", b.dataset.v);
+    store.set("answerView", b.dataset.v);
     document.querySelectorAll(".ans .ansbar").forEach(bar => bar._set?.(b.dataset.v));
   });
   box.querySelector(".ansbar")._set = set;
-  set(store.get("outputView") || "fancy");
+  set(store.get("answerView") || "fancy");  // Markdown by default (a new key: earlier choices start over)
   const stick = con.scrollTop + con.clientHeight >= con.scrollHeight - 40;
   con.appendChild(box); if (stick) con.scrollTop = con.scrollHeight;
 }
