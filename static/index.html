@@ -50,7 +50,7 @@
   .tab { padding: 8px 12px; border: 0; background: none; color: var(--muted); cursor: pointer;
     border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
   .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
-  .pane { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
   .pane[hidden] { display: none; }
   .label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
   .hint { font-size: 12.5px; color: var(--muted); }
@@ -192,6 +192,16 @@
   .card:last-child { border-bottom: 0; }
   .signin-code { font: 600 20px var(--mono); letter-spacing: .08em; }
 
+  /* user bar: who is signed in, at the bottom of the sidebar */
+  .userbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line-soft); margin-top: auto; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--raised);
+    border: 1px solid var(--line); font: 600 12.5px var(--mono); color: var(--ink); text-transform: uppercase; }
+  .avatar.ok { background: color-mix(in srgb, var(--signal) 22%, var(--raised)); border-color: color-mix(in srgb, var(--signal) 55%, transparent); }
+  .ubName { font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ubSub { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ubSub.bad { color: var(--bad); font-family: var(--sans); }
+  .iconbtn { border: 0; background: none; color: var(--muted); padding: 6px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+  .iconbtn:hover { color: var(--ink); background: var(--raised); }
   /* version editor */
   dialog.verdlg { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
   .verdlg .vbox { padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 50px); }
@@ -235,14 +245,14 @@
   <header>
     <div class="brand">Agent bench <span>for Cere sandboxes</span></div>
     <div class="spacer"></div>
-    <button class="acct" id="acctChip" title="Account"><span class="pip" id="acctPip"></span><span id="acctText">Checking login…</span></button>
+    <button class="acct" id="acctChip" title="Settings"><span class="pip" id="acctPip"></span><span id="acctText">Checking login…</span></button>
   </header>
 
   <div class="main">
     <aside class="side">
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" aria-selected="true" data-tab="run">Run</button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="account">Account</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="account">Settings</button>
       </div>
 
       <!-- RUN -->
@@ -339,6 +349,14 @@
           <h3>Stored secrets</h3>
           <div id="secretList" class="hint">…</div>
         </section>
+      </div>
+      <div class="userbar" id="userbar">
+        <div class="avatar" id="ubAvatar" aria-hidden="true">?</div>
+        <div class="grow" style="min-width:0"><div class="ubName" id="ubName">Checking login…</div><div class="ubSub" id="ubSub"></div></div>
+        <button class="iconbtn" id="ubAction" title="Sign out" aria-label="Sign out" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+        <button class="btn small primary" id="ubSignIn" hidden>Sign in</button>
       </div>
     </aside>
 
@@ -551,6 +569,15 @@ async function loadAccount() {
     $("signExpired").textContent = expired ? `Your login expired on ${new Date(me.expires_at).toLocaleString()}. Sign in again to run agents.` : "";
     $("signHead").textContent = live ? "Signed in" : expired ? "Sign in again" : "Sign in";
     if (live && !signingAgain) $("signForm").hidden = true; else $("signForm").hidden = false;
+    // user bar
+    const o = me.owner || "";
+    $("ubAvatar").textContent = me.signed_in && o ? o.slice(0, 2) : "?";
+    $("ubAvatar").className = "avatar" + (live ? " ok" : "");
+    $("ubName").textContent = live ? `Bucket ${me.bucket}${a.active !== "default" ? ` · ${a.active}` : ""}` : expired ? "Login expired" : "Not signed in";
+    $("ubSub").textContent = live ? (o.length > 12 ? `${o.slice(0, 6)}…${o.slice(-4)}` : o) : expired ? "Sign in again to run agents" : "Sign in to run agents";
+    $("ubSub").className = "ubSub" + (live ? "" : " bad");
+    $("ubSub").title = live ? o : "";
+    $("ubAction").hidden = !live; $("ubSignIn").hidden = live;
     if (me.signed_in) loadBalance(txt);
     return me;
   } catch (e) { $("acctText").textContent = "Login check failed"; $("acctPip").className = "pip bad"; }
@@ -563,7 +590,7 @@ async function loadBalance(chip) {
     const empty = b.active_cere <= 0;
     if ($("deposit")) $("deposit").innerHTML = `${esc(cere(b.active_cere))}${b.total_cere > b.active_cere ? ` <span class="hint">(${esc(cere(b.total_cere - b.active_cere))} unlocking)</span>` : ""}${empty ? ' <span class="hint bad">Top up in Developer Console › Billing; runs are refused</span>' : ""}`;
     $("acctText").textContent = `${chip} · ${cere(b.active_cere)}`;
-    $("acctChip").title = "Account. The deposit pays for sandboxes and model calls.";
+    $("acctChip").title = "Settings. The deposit pays for sandboxes and model calls.";
     if (empty) $("acctPip").className = "pip bad";
   } catch (e) { if ($("deposit")) $("deposit").textContent = "Couldn't read: " + e.message; }
 }
@@ -584,6 +611,8 @@ async function afterLogin(msg) {
   toast(msg); const me = await loadAccount(); await Promise.all([loadModels(), loadAgents()]); loadSecretList(); return me;
 }
 $("acctChip").onclick = () => showTab("account");
+$("ubAction").onclick = () => $("signOut").click();
+$("ubSignIn").onclick = () => { showTab("account"); signingAgain = true; $("signForm").hidden = false; $("signIn").focus(); };
 $("profile").onchange = async e => { await api("/api/account/switch", { name: e.target.value }); afterLogin("Switched to " + e.target.value); };
 $("newProfile").onclick = async () => {
   const name = await ask({ title: "New profile", body: "A profile keeps its own login, so you can switch between accounts.",
@@ -591,7 +620,7 @@ $("newProfile").onclick = async () => {
   if (!name) return;
   try { await api("/api/account/create", { name }); await loadAccount(); toast(`Created ${name}. Sign in to use it.`); } catch (e) { toast(e.message); }
 };
-/* sign-in and S3 forms appear twice (Account tab, first-run dialog); p = id prefix: "" or "w" */
+/* sign-in and S3 forms appear twice (Settings tab, first-run dialog); p = id prefix: "" or "w" */
 const pid = (p, id) => $(p ? p + id[0].toUpperCase() + id.slice(1) : id);
 let loginId = null, signingAgain = false;
 $("signAgain").onclick = () => { signingAgain = true; $("signForm").hidden = false; $("signIn").focus(); };
@@ -654,7 +683,7 @@ async function loadAgents(select) {
       || `<option value="">No agents yet: open a file</option>`;
     if (agents.some(a => a.name === want)) $("agent").value = want;
     $("agentHint").innerHTML = bucket_error && bucket_error.startsWith("NotConfigured")
-      ? `Bucket agents aren't listed: add an S3 credential in <a href="#" id="goAcct">Account</a>.` : bucket_error ? esc(bucket_error) : "";
+      ? `Bucket agents aren't listed: add an S3 credential in <a href="#" id="goAcct">Settings</a>.` : bucket_error ? esc(bucket_error) : "";
     $("goAcct")?.addEventListener("click", e => { e.preventDefault(); showTab("account"); });
     await onAgent();
   } catch (e) { $("agentHint").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
@@ -678,7 +707,7 @@ async function loadVersions(want) {
   try { versionsList = (await api(verUrl(a))).versions; versionsOk = true; $("versionHint").textContent = ""; }
   catch (e) {
     $("versionHint").innerHTML = e.kind === "not_configured" || e.kind === "s3_denied"
-      ? `Versions are kept in your bucket: add an S3 credential in <a href="#" id="goAcctV">Account</a>.` : `<span class="bad">Versions: ${esc(e.message)}</span>`;
+      ? `Versions are kept in your bucket: add an S3 credential in <a href="#" id="goAcctV">Settings</a>.` : `<span class="bad">Versions: ${esc(e.message)}</span>`;
     $("goAcctV")?.addEventListener("click", ev => { ev.preventDefault(); showTab("account"); });
   }
   $("version").innerHTML = `<option value="original">Original</option>` + versionsList.map(v => `<option value="${v.n}">${esc(v.label)}</option>`).join("");
@@ -1254,7 +1283,7 @@ const FIXES = [
   { test: /timeout|timed out|max.?turns/i, make: () => ({ title: "The run hit a limit",
       body: "Give it more turns or time under Limits, or a bigger Machine.", actions: [["Open Limits", () => openSetup("d-limits"), "primary"], ["Open Machine", () => openSetup("d-machine")]] }) },
   { test: /NotConfigured|no S3 credential/i, make: () => ({ title: "No S3 credential",
-      body: "Bucket agents need an S3 credential. Add one in Account.", actions: [["Open Account", () => showTab("account"), "primary"]] }) },
+      body: "Bucket agents need an S3 credential. Add one in Settings.", actions: [["Open Settings", () => showTab("account"), "primary"]] }) },
   { test: /oom_killed|out of memory|memory_reclaimed/i, make: () => ({ title: "The sandbox ran out of memory",
       body: "Pick a bigger Machine and run again.", actions: [["Open Machine", () => openSetup("d-machine"), "primary"]] }) },
 ];
@@ -1412,7 +1441,7 @@ function wRenderModels() {
   const list = chatModels();
   if (!W.model) W.model = store.get("model") && list.includes(store.get("model")) ? store.get("model") : null;
   $("wModels").innerHTML = list.length ? list.map(m => `<button class="choice" role="radio" aria-checked="${m === W.model}" data-model="${esc(m)}"><span class="n">${esc(m)}</span>${m === "gemma4_31b" ? '<span class="tag">starter default</span>' : "<span></span>"}</button>`).join("")
-    : `<div class="hint bad">The gateway listed no chat models for this login. Check the account, then reopen this from Account.</div>`;
+    : `<div class="hint bad">The gateway listed no chat models for this login. Check the account, then reopen this from Settings.</div>`;
   $("wModels").querySelectorAll(".choice").forEach(b => b.onclick = () => wPickModel(b.dataset.model));
 }
 let wTestSeq = 0;
