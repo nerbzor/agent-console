@@ -305,6 +305,44 @@ def stop_run(sandbox_id):
     return {"ok": True}
 
 
+_PRICES = {}   # the cluster's on-chain prices, re-read every 10 minutes
+_COSTS = {}    # sandbox id -> cost of a finished run (its usage records are final)
+
+
+def _prices():
+    if not _PRICES or time.time() - _PRICES["at"] > 600:
+        _PRICES.update(at=time.time(), p=cerekit.cluster_prices())
+    return _PRICES["p"]
+
+
+def run_cost(sandbox_id):
+    """Cere's cost of one run: sandbox (exact, usage records) + model calls (estimate, GPU-unit meter), priced
+    by the cluster; plus what the same tokens cost at Claude list prices."""
+    if sandbox_id in _COSTS:
+        return _COSTS[sandbox_id]
+    sb = cere.Sandbox.from_id(sandbox_id)
+    if sb.labels.get("cere.kind") != "agent-run":
+        raise ValueError("that sandbox is not an agent run")
+    prices = _prices()
+    records = cere.usage_records(sandbox_id, limit=1000)
+    end = sb.ended_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        gpu, gpu_note = cerekit.gpu_units(cere.default_client().token, str(sb.created_at), str(end)), None
+    except Exception as e:
+        gpu, gpu_note = {}, f"model calls not priced: {type(e).__name__}: {e}"
+    out = cerekit.run_cost(records, prices, gpu)
+    try:
+        usage = json.loads(sb.read_file("/workspace/output.json")).get("model_usage") or {}
+    except Exception:
+        usage = {}
+    out.update(claude_usd=cerekit.claude_equivalent(usage) if usage else None,
+               claude_model=cerekit.CLAUDE_REFERENCE["model"], prices=prices, gpu_note=gpu_note,
+               final=bool(sb.ended_at) and any(r.get("final") for r in records))
+    if out["final"]:
+        _COSTS[sandbox_id] = out
+    return out
+
+
 def run_detail(sandbox_id):
     sb = cere.Sandbox.from_id(sandbox_id)
     oc = cere.run_outcome(sb)
@@ -384,6 +422,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._safe(lambda: {"definition": load_agent(name).definition})
         if p == "/api/runs":
             return self._safe(lambda: {"runs": list_runs(q.get("agent") or None, int(q.get("limit", 20)))})
+        if m := re.match(r"^/api/runs/([A-Za-z0-9_-]+)/cost$", p):
+            return self._safe(lambda: run_cost(m.group(1)))
         if p.startswith("/api/runs/"):
             return self._safe(lambda: run_detail(p.rsplit("/", 1)[1]))
         if p.startswith("/api/jobs/"):

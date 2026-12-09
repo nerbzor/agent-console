@@ -140,6 +140,8 @@
   .runhead .title strong { color: var(--ink); font-weight: 500; }
   .runhead .title .id { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .readout { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 10px; }
+  .costline { flex-basis: 100%; font-size: 12px; color: var(--muted); margin-top: -2px; }
+  .costline .vs { color: var(--ok); }
   .metric .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.15; }
   .metric .k { font-size: 12px; color: var(--muted); }
   .metric .d { font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 4px; }
@@ -1170,16 +1172,39 @@ function line(col, cls, text) {
   con.appendChild(s); if (stick) con.scrollTop = con.scrollHeight;
 }
 const short = (v, n = 300) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > n ? s.slice(0, n) + "…" : (s ?? ""); };
-function metrics(r) {
+/* cost = what Cere charges, priced by the cluster (GET /api/runs/<id>/cost), never Claude Code's own list-price guess */
+const costs = {}, costPending = {};
+function metrics(r, cost) {
   if (!r) return null;
   const u = r.model_usage || {};
   return { turns: r.turns, calls: r.tool_calls, secs: r.duration_ms != null ? r.duration_ms / 1000 : r.duration_s,
-           tin: u.input_tokens, tout: u.output_tokens, cost: u.cost_usd_as_reported };
+           tin: u.input_tokens, tout: u.output_tokens, cost: cost ? cost.usd : null };
+}
+const usd = v => v == null ? "–" : v === 0 ? "$0" : v < 0.01 ? "$" + Number(v.toPrecision(2)) : "$" + v.toFixed(v < 1 ? 4 : 2);
+function loadCost(id) {
+  if (!id || costs[id] || costPending[id]) return;
+  costPending[id] = true;
+  api(`/api/runs/${encodeURIComponent(id)}/cost`).then(c => {
+    costs[id] = c;
+    // usage records keep arriving for a minute after a run ends: read again until they're final
+    if (!c.final) setTimeout(() => { costs[id] = null; }, 30000);
+    ["colB", "colA"].forEach(k => { if ($(k)?._info) renderHead(k, $(k)._info); });
+  }).catch(() => {}).finally(() => { costPending[id] = false; });
+}
+function costLine(c) {
+  if (!c) return "";
+  const parts = [`Cere ${usd(c.usd)}`, `sandbox ${usd(c.sandbox_usd)}`, `models ~${usd(c.models_usd)}`];
+  const title = `Priced by the cluster on chain: ${c.cpu_s.toFixed(1)} CPU-s x $${c.prices.cpu}, ${c.ram_gib_s.toFixed(1)} GiB-s x $${c.prices.ram}, `
+    + `${c.gpu_units.toFixed(4)} GPU units x $${c.prices.gpu}. Model calls: the bucket's GPU-unit meter during this run (other calls at the same time count too).`
+    + (c.gpu_note ? " " + c.gpu_note : "") + (c.final ? "" : " Still settling: not final yet.");
+  const vs = c.claude_usd != null && c.claude_usd > c.usd
+    ? ` · <span class="vs">${usd(c.claude_usd)} at ${esc(c.claude_model)} prices, ${Math.round((1 - c.usd / c.claude_usd) * 1000) / 10}% saved</span>` : "";
+  return `<div class="costline" title="${esc(title)}">${parts.join(" · ")}${vs}</div>`;
 }
 function fmt(k, v) {
   if (v == null || Number.isNaN(v)) return "–";
   if (k === "secs") return v.toFixed(1) + " s";
-  if (k === "cost") return "$" + v.toFixed(4);
+  if (k === "cost") return usd(v);
   return Math.round(v).toLocaleString();
 }
 function renderHead(col, info) {
@@ -1201,7 +1226,9 @@ function renderHead(col, info) {
     try { await api("/api/runs/stop", { sandbox_id: e.target.dataset.stop }); toast("Run terminated"); loadRuns(); }
     catch (err) { toast(err.message); e.target.disabled = false; }
   });
-  const m = metrics(info.result), o = col === "colB" && cmp.result && !info.result?.error && !cmp.result.error ? metrics(cmp.result) : null;
+  if (info.sandbox_id && (info.state === "succeeded" || info.state === "failed")) loadCost(info.sandbox_id);
+  const m = metrics(info.result, costs[info.sandbox_id]),
+        o = col === "colB" && cmp.result && !info.result?.error && !cmp.result.error ? metrics(cmp.result, costs[cmp.id]) : null;
   const keys = [["turns", "Turns"], ["calls", "Tool calls"], ["secs", "Time"], ["tin", "Tokens in"], ["tout", "Tokens out"], ["cost", "Cost"]];
   el.querySelector(".readout").innerHTML = keys.map(([k, label]) => {
     const v = m?.[k];
@@ -1211,7 +1238,7 @@ function renderHead(col, info) {
       d = `<span class="d ${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${fmt(k, Math.abs(diff))}</span>`;
     }
     return `<div class="metric"><div class="v">${fmt(k, v)}${d}</div><div class="k">${label}</div></div>`;
-  }).join("");
+  }).join("") + costLine(costs[info.sandbox_id]);
   const c = info.config;
   el.querySelector(".cfgline").innerHTML = c ? [c.model && `<span class="tag">${esc(c.model)}</span>`,
     ...(c.tools || []).map(t => `<span class="tag">${esc(t)}</span>`),
