@@ -146,6 +146,7 @@
   .d.up { color: var(--bad); } .d.down { color: var(--ok); }
   .cmpbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
   .cmpbar select { width: auto; max-width: 100%; padding: 5px 8px; font-size: 13px; }
+  .runhead .title .cmpTo { width: auto; max-width: 240px; padding: 4px 8px; font-size: 12.5px; flex: none; }
   .cfgline { margin-top: 8px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
   .console { flex: 1; overflow: auto; margin: 0; padding: 16px 20px 40px; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; }
   .console .sys { color: var(--focus); } .console .log { color: var(--faint); }
@@ -1010,8 +1011,7 @@ $("refreshRuns").onclick = loadRuns;
 
 /* ---------------- output pane ---------------- */
 function column(id) {
-  const bar = id === "colB"
-    ? `<label class="cmpbar"><span>Compare to</span><select class="cmpTo" aria-label="Compare this run to another run"></select></label>`
+  const bar = id === "colB" ? ""
     : `<div class="cmpbar"><span>Compared with</span><strong class="cmpLabel"></strong><span class="spacer"></span><button class="btn quiet small cmpClose" title="Close the comparison">✕ Close</button></div>`;
   return `<section class="col" id="${id}"><div class="runhead">${bar}<div class="title"></div><div class="readout"></div><div class="cfgline"></div></div><pre class="console"></pre></section>`;
 }
@@ -1030,7 +1030,7 @@ function fillCompareTo() {
   if (!sel) return;
   const cur = $("colB")._info?.sandbox_id;
   const cands = runs.filter(r => r.sandbox_id !== cur && (r.state === "succeeded" || r.state === "failed"));
-  sel.innerHTML = `<option value="">Nothing</option>` + cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(runLabel(r))}</option>`).join("")
+  sel.innerHTML = `<option value="">${cmp.id ? "Stop comparing" : "Compare to…"}</option>` + cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(runLabel(r))}</option>`).join("")
     + (cmp.id && !cands.some(r => r.sandbox_id === cmp.id) ? `<option value="${esc(cmp.id)}">${esc(cmp.id)}</option>` : "");
   sel.value = cmp.id || "";
   sel.disabled = !cands.length && !cmp.id;
@@ -1187,10 +1187,13 @@ function renderHead(col, info) {
   el._info = info;
   if (col === "colB") queueMicrotask(fillCompareTo);
   const st = info.state || "running";
+  const keepSel = el.querySelector(".title .cmpTo");  // keep the open dropdown across redraws
   el.querySelector(".title").innerHTML = `<span class="pip ${st === "succeeded" ? "ok" : st === "failed" ? "bad" : "warn"}"></span>
     <strong>${esc(info.tag || "")}</strong><span class="id grow" title="${esc(info.sandbox_id || "")}">${esc(info.sandbox_id || "starting sandbox…")}</span>
+    ${col === "colB" ? `<select class="cmpTo" aria-label="Compare this run to another run"></select>` : ""}
     ${info.sandbox_id && st === "running" ? `<button class="btn small danger" data-stop="${esc(info.sandbox_id)}" title="Terminate this run's sandbox">Terminate</button>` : ""}
     ${info.sandbox_id && (st === "succeeded" || st === "failed") ? `<button class="btn small" data-rerun="${esc(info.sandbox_id)}" title="Load this run's task and setup, then run it again">Run again</button>` : ""}`;
+  if (keepSel) el.querySelector(".title .cmpTo")?.replaceWith(keepSel);
   el.querySelector("[data-rerun]")?.addEventListener("click", e => rerun(e.target.dataset.rerun));
   el.querySelector("[data-stop]")?.addEventListener("click", async e => {
     if (!await ask({ title: "Terminate this run?", body: "Its sandbox stops now. Output the agent has written so far is kept.", ok: "Terminate", danger: true })) return;
