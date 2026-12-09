@@ -301,3 +301,121 @@ def save_version(bucket, agent, defn, n=None):
 
 def delete_version(bucket, agent, n):
     bucket.delete(version_key(agent, n))
+
+
+# ---------- what a run cost on Cere, priced by the cluster ----------
+# The cluster publishes its unit prices on chain: DdcClusters.ClustersGovParams[cluster] (Twox64Concat key).
+# Prices are USD with 18 decimals. Field order checked on 2026-12-09 against payment-service GET /v1/prices
+# (same values) and ddc-node's billing; the record ends with the deposit contract's address.
+CLUSTER_ID = "7f82864e4f097e63d04cc279e4d8d2eb45a42ffa"  # devnet (docs: reference/clusters)
+INFERENCE_METRICS = "https://inference-gateway.compute.dev.ddcdragon.com/api/v1/metrics"
+_M64 = 2**64 - 1
+_P = (11400714785074694791, 14029467366897019727, 1609587929392839161, 9650029242287828579, 2870177450012600261)
+
+
+def _rotl(x, r):
+    return ((x << r) | (x >> (64 - r))) & _M64
+
+
+def _xxround(acc, v):
+    return (_rotl((acc + v * _P[1]) & _M64, 31) * _P[0]) & _M64
+
+
+def xxh64(b, seed=0):
+    """xxHash64 (what Substrate's twox hashers use). Pure Python; storage keys are short."""
+    n, i = len(b), 0
+    if n >= 32:
+        v = [(seed + _P[0] + _P[1]) & _M64, (seed + _P[1]) & _M64, seed, (seed - _P[0]) & _M64]
+        while i + 32 <= n:
+            for k in range(4):
+                v[k] = _xxround(v[k], int.from_bytes(b[i + 8 * k:i + 8 * k + 8], "little"))
+            i += 32
+        h = (_rotl(v[0], 1) + _rotl(v[1], 7) + _rotl(v[2], 12) + _rotl(v[3], 18)) & _M64
+        for k in range(4):
+            h = ((h ^ _xxround(0, v[k])) * _P[0] + _P[3]) & _M64
+    else:
+        h = (seed + _P[4]) & _M64
+    h = (h + n) & _M64
+    while i + 8 <= n:
+        h = (_rotl(h ^ _xxround(0, int.from_bytes(b[i:i + 8], "little")), 27) * _P[0] + _P[3]) & _M64
+        i += 8
+    if i + 4 <= n:
+        h = (_rotl(h ^ (int.from_bytes(b[i:i + 4], "little") * _P[0] & _M64), 23) * _P[1] + _P[2]) & _M64
+        i += 4
+    while i < n:
+        h = (_rotl(h ^ (b[i] * _P[4] & _M64), 11) * _P[0]) & _M64
+        i += 1
+    h ^= h >> 33
+    h = h * _P[1] & _M64
+    h ^= h >> 29
+    h = h * _P[2] & _M64
+    return h ^ (h >> 32)
+
+
+def twox128(s):
+    b = s.encode()
+    return xxh64(b, 0).to_bytes(8, "little") + xxh64(b, 1).to_bytes(8, "little")
+
+
+def gov_params_key(cluster_id=CLUSTER_ID):
+    cl = bytes.fromhex(cluster_id.removeprefix("0x"))
+    return twox128("DdcClusters") + twox128("ClustersGovParams") + xxh64(cl).to_bytes(8, "little") + cl
+
+
+def parse_gov_params(raw):
+    """ClustersGovParams -> USD per unit. Layout: 3 Perquintill shares (u64), bond (u128), 2 delays (u32),
+    then u128 prices: storage per MiB-month, transfer per MiB, PUT, GET, GPU unit, CPU-second, GiB-second of RAM."""
+    o = 3 * 8 + 16 + 2 * 4
+    names = ["storage_mib_month", "transfer_mib", "put", "get", "gpu", "cpu", "ram"]
+    if len(raw) < o + 16 * len(names):
+        raise ValueError("cluster parameters are shorter than expected")
+    return {k: int.from_bytes(raw[o + 16 * i:o + 16 * (i + 1)], "little") / 1e18 for i, k in enumerate(names)}
+
+
+def cluster_prices(rpc_url=CHAIN_RPC, cluster_id=CLUSTER_ID, timeout=20):
+    body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": "state_getStorage",
+                       "params": ["0x" + gov_params_key(cluster_id).hex()]}).encode()
+    req = urllib.request.Request(rpc_url, data=body, headers={"content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        v = json.load(r).get("result")
+    if not v:
+        raise RuntimeError("the chain has no parameters for this cluster")
+    return parse_gov_params(bytes.fromhex(v.removeprefix("0x")))
+
+
+def gpu_units(token, start_iso, end_iso, metrics_url=INFERENCE_METRICS, timeout=20):
+    """GPU units (H100-seconds) the bucket's model calls used in [start, end], by model. The gateway meters the
+    whole bucket, so another caller's calls in the same window count too."""
+    from datetime import datetime
+    from urllib.parse import urlencode
+    t0 = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+    t1 = datetime.fromisoformat(end_iso.replace("Z", "+00:00"))
+    secs = max(60, int((t1 - t0).total_seconds()) + 30)  # the meter is scraped; pad the window a little
+    q = urlencode({"metric": "inference_gateway_gpu_units_total", "stat": "increase", "window": f"{secs}s",
+                   "groupBy": "model", "to": t1.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    req = urllib.request.Request(f"{metrics_url}?{q}", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        res = json.load(r).get("data", {}).get("result", [])
+    return {x.get("metric", {}).get("model", "?"): float(x.get("value", [0, 0])[1]) for x in res}
+
+
+def run_cost(records, prices, gpu_by_model):
+    """What Cere charges for a run, in USD: billed CPU-s x cpu + billed GiB-s x ram (the sandbox's usage records,
+    exact) + GPU units x gpu (the model calls, an estimate: see gpu_units)."""
+    cpu_s = sum(r.get("billed_cpu_s") or 0 for r in records)
+    ram = sum(r.get("billed_ram_gib_s") or 0 for r in records)
+    gpu = sum(gpu_by_model.values())
+    sandbox = cpu_s * prices["cpu"] + ram * prices["ram"]
+    models = gpu * prices["gpu"]
+    return {"usd": sandbox + models, "sandbox_usd": sandbox, "models_usd": models, "cpu_s": cpu_s,
+            "ram_gib_s": ram, "gpu_units": gpu, "gpu_by_model": gpu_by_model, "records": len(records)}
+
+
+# Claude Opus 5.5 list prices, USD per token (Anthropic API, 2026-11): for "what this would cost on Claude".
+CLAUDE_REFERENCE = {"model": "Claude Opus 5.5", "input": 4 / 1e6, "output": 20 / 1e6, "cache_read": 0.2 / 1e6}
+
+
+def claude_equivalent(model_usage, ref=CLAUDE_REFERENCE):
+    u = model_usage or {}
+    return ((u.get("input_tokens") or 0) * ref["input"] + (u.get("output_tokens") or 0) * ref["output"]
+            + (u.get("cache_read_tokens") or 0) * ref["cache_read"])

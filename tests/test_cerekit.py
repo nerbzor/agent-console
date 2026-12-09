@@ -182,6 +182,35 @@ class Versions(unittest.TestCase):
         self.assertTrue(cerekit.VERSIONS_PREFIX.startswith(_s3.AGENTS_PREFIX))
 
 
+class RunCost(unittest.TestCase):
+    # ClustersGovParams as devnet stored it on 2026-12-09 (prices match payment-service GET /v1/prices)
+    GOV = bytes.fromhex(
+        "00008a5d7845630100008a5d7845630100008a5d7845630100e876481700000000000000000000000100000001000000"
+        "a89c134602000000000000000000000054ce092301000000000000000000000000e8764817000000000000000000000000"
+        "743ba40b000000000000000000000000a0724e180900000000000000000000005039278c040000000000000000000000"
+        "e87648170000000000000000000000b2fcd34d1a77e3d94ac35d287bb77b8696fa09d1a717152c202a19cfab171742")
+
+    def test_twox(self):
+        self.assertEqual(cerekit.twox128("System").hex(), "26aa394eea5630e07c48ae0c9558cef7")
+
+    def test_gov_params(self):
+        p = cerekit.parse_gov_params(self.GOV)
+        self.assertEqual((p["cpu"], p["ram"], p["gpu"]), (5e-06, 1e-07, 1e-05))
+        self.assertEqual((p["put"], p["get"]), (1e-07, 5e-08))
+        with self.assertRaises(ValueError):
+            cerekit.parse_gov_params(self.GOV[:60])
+
+    def test_run_cost_and_claude(self):
+        prices = cerekit.parse_gov_params(self.GOV)
+        recs = [{"billed_cpu_s": 300, "billed_ram_gib_s": 100}, {"billed_cpu_s": 57, "billed_ram_gib_s": None}]
+        c = cerekit.run_cost(recs, prices, {"glm-5.4": 0.5})
+        self.assertAlmostEqual(c["sandbox_usd"], 357 * 5e-6 + 100 * 1e-7)
+        self.assertAlmostEqual(c["models_usd"], 0.5 * 1e-5)
+        self.assertAlmostEqual(c["usd"], c["sandbox_usd"] + c["models_usd"])
+        u = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_tokens": 1_000_000}
+        self.assertAlmostEqual(cerekit.claude_equivalent(u), 4 + 2 + 0.2)
+
+
 class Starters(unittest.TestCase):
     def test_starters_validate_and_are_listed(self):
         try:
