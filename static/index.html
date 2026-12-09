@@ -284,7 +284,6 @@
           <div class="hint" id="taskHint" hidden></div>
           <div class="row" style="margin-top:10px; justify-content: space-between">
             <button class="btn primary" id="run">Run agent</button>
-            <label class="check" title="Show this run next to the selected (or latest) run"><input type="checkbox" id="compare"> Compare with previous run</label>
           </div>
         </div>
 
@@ -645,6 +644,7 @@ async function onAgent() {
   const a = $("agent").value;
   if (!a) return;
   store.set("agent", a);
+  if (cmp.id) closeCompare();  // runs of another agent don't compare
   try { original = (await api("/api/agents/" + encodeURIComponent(a))).definition; } catch (e) { toast(e.message); return; }
   skills = [];
   await loadVersions(store.get("ver:" + a) || "original");
@@ -952,41 +952,60 @@ async function loadRuns() {
       <span class="pip"></span><span><span class="t">${esc(r.state[0].toUpperCase() + r.state.slice(1))}</span> <span class="m">${esc([r.version && r.version !== "original" ? r.version : "", r.model].filter(Boolean).join(" · "))}</span></span><span class="m">${ago(r.created_at)}</span></button>`).join("")
       : `<div class="hint">No runs yet. Write a task and run the agent.</div>`;
     $("runs").querySelectorAll(".run").forEach(b => b.onclick = () => openRun(runs[+b.dataset.i].sandbox_id));
+    fillCompareTo();
   } catch (e) { $("runs").innerHTML = `<div class="hint bad">${esc(e.message)}</div>`; }
 }
 $("refreshRuns").onclick = loadRuns;
 
 /* ---------------- output pane ---------------- */
 function column(id) {
-  const picker = id === "colA" ? `<label class="cmpbar"><span>Compared with</span><select id="cmpPick"></select></label>` : "";
-  return `<section class="col" id="${id}"><div class="runhead">${picker}<div class="title"></div><div class="readout"></div><div class="cfgline"></div></div><pre class="console"></pre></section>`;
+  const bar = id === "colB"
+    ? `<label class="cmpbar"><span>Compare to</span><select class="cmpTo" aria-label="Compare this run to another run"></select></label>`
+    : `<div class="cmpbar"><span>Compared with</span><strong class="cmpLabel"></strong><span class="spacer"></span><button class="btn quiet small cmpClose" title="Close the comparison">✕ Close</button></div>`;
+  return `<section class="col" id="${id}"><div class="runhead">${bar}<div class="title"></div><div class="readout"></div><div class="cfgline"></div></div><pre class="console"></pre></section>`;
 }
-function layout(compare) {
-  $("out").className = "out" + (compare ? " compare" : "");
-  $("out").innerHTML = compare ? column("colB") + column("colA") : column("colB");
+/* this run (colB, left); with a comparison open, another run of the agent (colA, right).
+   The comparison stays open across runs until it's closed, so v1 vs v2 is one click per run. */
+const cmp = { id: null, result: null };
+function layout() {
+  $("out").className = "out";
+  $("out").innerHTML = column("colB");
   cmp.result = null;
+  if (cmp.id) openCompare(cmp.id);
 }
-/* compare: this run (colB, left) against a picked earlier run of the same agent (colA, right) */
-const cmp = { result: null };
-async function mountCompare(curId, curCreated) {
-  const cands = runs.filter(r => r.sandbox_id !== curId && (r.state === "succeeded" || r.state === "failed"));
-  if (!cands.length) {
-    $("colA").querySelector(".console").textContent = "";
-    $("cmpPick").innerHTML = `<option>No other runs of this agent yet</option>`; $("cmpPick").disabled = true;
-    return line("colA", "sys", "Run this agent again to have something to compare with.");
+const runLabel = r => [ago(r.created_at), r.version && r.version !== "original" ? r.version : "", r.model || "model unknown", r.state].filter(Boolean).join(", ");
+function fillCompareTo() {
+  const sel = $("colB")?.querySelector(".cmpTo");
+  if (!sel) return;
+  const cur = $("colB")._info?.sandbox_id;
+  const cands = runs.filter(r => r.sandbox_id !== cur && (r.state === "succeeded" || r.state === "failed"));
+  sel.innerHTML = `<option value="">Nothing</option>` + cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(runLabel(r))}</option>`).join("")
+    + (cmp.id && !cands.some(r => r.sandbox_id === cmp.id) ? `<option value="${esc(cmp.id)}">${esc(cmp.id)}</option>` : "");
+  sel.value = cmp.id || "";
+  sel.disabled = !cands.length && !cmp.id;
+  sel.title = sel.disabled ? "Run this agent again to have something to compare with" : "";
+  sel.onchange = e => e.target.value ? openCompare(e.target.value) : closeCompare();
+}
+async function openCompare(id) {
+  cmp.id = id;
+  if (!$("colA")) {
+    $("out").insertAdjacentHTML("beforeend", column("colA"));
+    $("out").className = "out compare";
+    $("colA").querySelector(".cmpClose").onclick = closeCompare;
   }
-  const cur = curCreated ? Date.parse(curCreated) : Date.now();
-  const first = cands.find(r => Date.parse(r.created_at) < cur) || cands[0];
-  $("cmpPick").innerHTML = cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(ago(r.created_at))}, ${esc(r.version && r.version !== "original" ? r.version + ", " : "")}${esc(r.model || "model unknown")}, ${esc(r.state)}</option>`).join("");
-  $("cmpPick").value = first.sandbox_id;
-  $("cmpPick").onchange = e => loadCompare(e.target.value);
-  await loadCompare(first.sandbox_id);
+  const r = runs.find(x => x.sandbox_id === id);
+  $("colA").querySelector(".cmpLabel").textContent = r ? runLabel(r) : id;
+  fillCompareTo();
+  const res = await showStored("colA", id, "");
+  if (cmp.id !== id) return;
+  cmp.result = res?.result || null;
+  if ($("colB")?._info) renderHead("colB", $("colB")._info);
 }
-async function loadCompare(id) {
-  const r = await showStored("colA", id, "");
-  cmp.result = r?.result || null;
-  const b = $("colB");
-  if (b?._info) renderHead("colB", b._info);
+function closeCompare() {
+  cmp.id = null; cmp.result = null;
+  $("colA")?.remove();
+  $("out").className = "out";
+  if ($("colB")?._info) renderHead("colB", $("colB")._info);
 }
 function emptyState() {
   $("out").className = "out";
@@ -1115,6 +1134,7 @@ function fmt(k, v) {
 function renderHead(col, info) {
   const el = $(col);
   el._info = info;
+  if (col === "colB") queueMicrotask(fillCompareTo);
   const st = info.state || "running";
   el.querySelector(".title").innerHTML = `<span class="pip ${st === "succeeded" ? "ok" : st === "failed" ? "bad" : "warn"}"></span>
     <strong>${esc(info.tag || "")}</strong><span class="id grow" title="${esc(info.sandbox_id || "")}">${esc(info.sandbox_id || "starting sandbox…")}</span>
@@ -1167,13 +1187,10 @@ async function showStored(col, sandboxId, tag) {
 }
 async function openRun(id) {
   selectedRun = id; loadRuns();
-  const compare = $("compare").checked;
-  layout(compare);
-  const r = runs.find(x => x.sandbox_id === id);
-  if (compare) mountCompare(id, r?.created_at);
-  showStored("colB", id, compare ? "This run" : $("agent").value);
+  if (cmp.id === id) cmp.id = null;  // a run isn't compared with itself
+  layout();
+  showStored("colB", id, $("agent").value);
 }
-$("compare").onchange = () => { if (selectedRun && !$("run").disabled) openRun(selectedRun); };
 
 /* models the gateway serves that can chat (the list also has speech/embedding models) */
 const NOT_CHAT = /embed|parakeet|pyannote|wavlm|emotion|titanet|ser-odyssey|whisper|tts/i;
@@ -1294,16 +1311,8 @@ async function run() {
     if (!alt) return openSetup("d-model");
     def.model = { ...def.model, model: alt }; render(); renderRunModel();
   }
-  const compare = $("compare").checked;
-  const prevId = compare ? "picker" : null;
-  layout(compare);
-  renderHead("colB", { tag: compare ? "This run" : agent, state: "running" });
-  if (compare) {
-    // a rerun compares with the run it came from; otherwise the latest earlier run
-    const pick = selectedRun && runs.some(r => r.sandbox_id === selectedRun) ? selectedRun : null;
-    await mountCompare(null, null);
-    if (pick) { $("cmpPick").value = pick; await loadCompare(pick); }
-  }
+  layout();
+  renderHead("colB", { tag: agent, state: "running" });
   $("run").disabled = true; $("run").textContent = "Running…";
   try {
     const sentDef = clone(def), sentSkills = skills.map(s => ({ ...s }));
@@ -1317,7 +1326,7 @@ async function run() {
         const j = await api(`/api/jobs/${job}?since=${next}`);
         if (lastErr) { line("colB", "sys", "Console is back; following the run again"); lastErr = ""; }
         j.events.forEach(ev => renderEvent("colB", ev)); next = j.next; sbId = j.sandbox_id || sbId;
-        renderHead("colB", { tag: prevId ? "This run" : agent, sandbox_id: j.sandbox_id, state: j.state, result: j.result, config: j.config });
+        renderHead("colB", { tag: agent, sandbox_id: j.sandbox_id, state: j.state, result: j.result, config: j.config });
         if (j.sandbox_id && !listed) { listed = true; selectedRun = null; loadRuns();
           runMemo[j.sandbox_id] = { definition: sentDef, skills: sentSkills, input }; }
         if (j.state !== "running") finish();
@@ -1327,7 +1336,7 @@ async function run() {
           finish();
           if (!sbId) return line("colB", "err", "The console restarted before the sandbox started; run the agent again.");
           line("colB", "sys", "The console restarted, so live events are gone. Following the sandbox until it ends…");
-          return watchSandbox(sbId, prevId ? "This run" : agent);
+          return watchSandbox(sbId, agent);
         }
         if (e.message !== lastErr) { line("colB", "err", `Can't reach the console (${e.message}); retrying`); lastErr = e.message; }
       }
