@@ -107,6 +107,83 @@ def test_model(token, model, base_url=GATEWAY, timeout=60):
         return {"ok": False, "ms": int((time.time() - t) * 1000), "error": f"{type(e).__name__}: {e}"}
 
 
+# Devnet chain and the customer-deposit ink! contract that holds each account's deposit.
+# Source: docs.compute.dev.ddcdragon.com/reference/clusters (RPC) and ddc-node
+# cluster/payment-service/funding (contract, selector, layouts); checked 2026-12-09 by reading a
+# ledger whose owner field matched the queried account.
+CHAIN_RPC = "https://rpc.devnet.cere.network/ws"
+DEPOSIT_CONTRACT = "b2fcd34d1a77e3d94ac35d287bb77b8696fa09d1a717152c202a19cfab171742"
+GET_BALANCE = bytes.fromhex("a40735c6")  # DdcBalancesFetcher::get_balance(AccountId)
+CERE_DECIMALS = 10
+
+
+def _compact(n):
+    if n < 1 << 6:
+        return bytes([n << 2])
+    if n < 1 << 14:
+        return (n << 2 | 1).to_bytes(2, "little")
+    return (n << 2 | 2).to_bytes(4, "little")
+
+
+def _read_compact(b, i):
+    mode = b[i] & 3
+    if mode == 0:
+        return b[i] >> 2, i + 1
+    if mode == 1:
+        return int.from_bytes(b[i:i + 2], "little") >> 2, i + 2
+    if mode == 2:
+        return int.from_bytes(b[i:i + 4], "little") >> 2, i + 4
+    n = (b[i] >> 2) + 4
+    return int.from_bytes(b[i + 1:i + 1 + n], "little"), i + 1 + n
+
+
+def get_balance_request(owner):
+    """SCALE input for state_call ContractsApi_call: origin, dest, value 0, no gas/storage limits, data."""
+    data = GET_BALANCE + owner
+    return owner + bytes.fromhex(DEPOSIT_CONTRACT) + bytes(16) + b"\x00\x00" + _compact(len(data)) + data
+
+
+def parse_balance_result(raw, owner):
+    """ContractExecResult of get_balance -> {"active", "total"} in planck; ValueError on anything unexpected."""
+    i = 0
+    for _ in range(4):                      # gas_consumed, gas_required: two weights of two compacts
+        _, i = _read_compact(raw, i)
+    i += 1 + 16                             # storage_deposit: tag + u128
+    n, i = _read_compact(raw, i)
+    debug = raw[i:i + n].decode("utf-8", "replace")
+    i += n
+    if raw[i] != 0:
+        raise ValueError(f"deposit contract call failed {debug}".strip())
+    flags = int.from_bytes(raw[i + 1:i + 5], "little")
+    n, i = _read_compact(raw, i + 5)
+    d = raw[i:i + n]
+    if flags & 1 or len(d) < 2 or d[0] != 0:
+        raise ValueError("deposit contract reverted")
+    if d[1] == 0:                           # Ok(None): no deposit yet
+        return {"active": 0, "total": 0}
+    if d[1] != 1 or len(d) < 66 or d[2:34] != owner:
+        raise ValueError("deposit contract returned an unexpected ledger")
+    return {"total": int.from_bytes(d[34:50], "little"), "active": int.from_bytes(d[50:66], "little")}
+
+
+def deposit_balance(owner_hex, rpc_url=CHAIN_RPC, timeout=20):
+    """The account's deposit (what pays for sandboxes and model calls), read-only from the chain.
+    Returns {"active_cere", "total_cere", "active_planck"}; active is what charges draw from."""
+    owner = bytes.fromhex(owner_hex.removeprefix("0x"))
+    if len(owner) != 32:
+        raise ValueError("owner must be a 32-byte public key")
+    body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": "state_call",
+                       "params": ["ContractsApi_call", "0x" + get_balance_request(owner).hex()]}).encode()
+    req = urllib.request.Request(rpc_url, data=body, headers={"content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        resp = json.load(r)
+    if "error" in resp:
+        raise RuntimeError(f"chain RPC: {resp['error'].get('message', resp['error'])}")
+    led = parse_balance_result(bytes.fromhex(resp["result"].removeprefix("0x")), owner)
+    unit = 10 ** CERE_DECIMALS
+    return {"active_cere": led["active"] / unit, "total_cere": led["total"] / unit, "active_planck": str(led["active"])}
+
+
 def secret_targets(defn):
     """{secret name: {"hosts", "use", "header"}} for every credential a definition names.
 

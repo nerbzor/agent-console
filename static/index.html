@@ -461,8 +461,8 @@ async function loadAccount() {
     $("profile").innerHTML = a.profiles.map(p => `<option ${p === a.active ? "selected" : ""}>${esc(p)}</option>`).join("");
     const rows = me.signed_in ? [["Bucket", me.bucket], ["Owner", me.owner], ["API", me.api],
       ["Expires", me.expires_at ? `${new Date(me.expires_at).toLocaleString()} (${left(me.expires_at)})` : "unknown"],
-      ["S3 credential", me.s3 || "none"]] : [["Status", "Not signed in"]];
-    $("whoami").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+      ["S3 credential", me.s3 || "none"], ["Deposit", "Reading the chain…"]] : [["Status", "Not signed in"]];
+    $("whoami").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd${k === "Deposit" ? ' id="deposit"' : ""}>${esc(v)}</dd>`).join("");
     let cls = "bad", txt = "Not signed in";
     if (me.signed_in) {
       const secs = (Date.parse(me.expires_at) - Date.now()) / 1000;
@@ -471,8 +471,21 @@ async function loadAccount() {
       if (a.active !== "default") txt = `${a.active}: ` + txt;
     }
     $("acctPip").className = "pip " + cls; $("acctText").textContent = txt;
+    if (me.signed_in) loadBalance(txt);
     return me;
   } catch (e) { $("acctText").textContent = "Login check failed"; $("acctPip").className = "pip bad"; }
+}
+/* the deposit that pays for runs, read from the chain (cached 30 s on the server) */
+const cere = n => n.toLocaleString(undefined, { maximumFractionDigits: n < 100 ? 2 : 0 }) + " CERE";
+async function loadBalance(chip) {
+  try {
+    const b = await api("/api/balance");
+    const empty = b.active_cere <= 0;
+    if ($("deposit")) $("deposit").innerHTML = `${esc(cere(b.active_cere))}${b.total_cere > b.active_cere ? ` <span class="hint">(${esc(cere(b.total_cere - b.active_cere))} unlocking)</span>` : ""}${empty ? ' <span class="hint bad">Top up in Developer Console › Billing; runs are refused</span>' : ""}`;
+    $("acctText").textContent = `${chip} · ${cere(b.active_cere)}`;
+    $("acctChip").title = "Account. The deposit pays for sandboxes and model calls.";
+    if (empty) $("acctPip").className = "pip bad";
+  } catch (e) { if ($("deposit")) $("deposit").textContent = "Couldn't read: " + e.message; }
 }
 async function loadSecretList() {
   try {

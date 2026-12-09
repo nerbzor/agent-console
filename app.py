@@ -144,6 +144,19 @@ def _ok(code_out):
     return {"ok": True, "message": lines[0] if lines else "Done"}
 
 
+_BALANCE = {}  # owner -> (fetched_at, result): the chain read is cached briefly
+
+
+def balance():
+    owner = whoami(active_profile()).get("owner")
+    if not owner:
+        raise ValueError("Sign in to see the balance")
+    hit = _BALANCE.get(owner)
+    if not hit or time.time() - hit[0] > 30:
+        hit = _BALANCE[owner] = (time.time(), cerekit.deposit_balance(owner))
+    return hit[1]
+
+
 # ---------- agents ----------
 
 def local_agents():
@@ -329,6 +342,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
         if p == "/api/account":
             return self._safe(account)
+        if p == "/api/balance":
+            return self._safe(balance)
         if p == "/api/models":
             return self._safe(lambda: {"models": cerekit.list_models(cere.default_client().token)})
         if p == "/api/tools":
