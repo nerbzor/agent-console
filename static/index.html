@@ -412,6 +412,8 @@
     <p class="hint" id="verSub"></p>
     <div class="vpanel" data-vp="ui">
 <div class="setup" id="setup">
+            <details id="d-prompt"><summary><b>Instructions</b><span class="sum" id="s-prompt"></span></summary>
+              <div class="body"><textarea id="sysPrompt" rows="14"></textarea></div></details>
             <details id="d-model"><summary><b>Model</b><span class="sum" id="s-model"></span></summary>
               <div class="body"><select id="model"></select>
                 <div class="hint">Models your login can call on the inference gateway.</div></div></details>
@@ -454,8 +456,6 @@
                 <label><span class="hint">File access</span>
                   <select id="policy"><option value="read-only">Read-only outside /workspace</option><option value="read-write">Read and write</option></select></label>
               </div></details>
-            <details id="d-prompt"><summary><b>Instructions</b><span class="sum" id="s-prompt"></span></summary>
-              <div class="body"><textarea id="sysPrompt" rows="6"></textarea></div></details>
       </div>
     </div>
     <div class="vpanel" data-vp="json" hidden>
@@ -704,7 +704,8 @@ function openEditor(mode, sectionId) {
   $("verSave").textContent = mode === "edit" ? `Save v${curVersion}` : "Save as new version";
   $("verSave").disabled = !versionsOk;
   verTab("ui"); render();
-  document.querySelectorAll("#setup details").forEach(d => d.open = d.id === sectionId);
+  const OPEN = ["d-prompt", "d-model"];  // always open: what people change most
+  document.querySelectorAll("#setup details").forEach(d => d.open = OPEN.includes(d.id) || d.id === sectionId);
   $("verDlg").showModal();
   if (sectionId) $(sectionId)?.scrollIntoView({ block: "nearest" });
 }
