@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #18202c; --surface: #1e2633; --raised: #263042; --line: #334056; --line-soft: #2a3445;
+    --ink: #e7ebf2; --muted: #93a0b4; --faint: #6b788c;
+    --signal: #f2b544; --signal-ink: #1f1604; --ok: #52c49b; --bad: #ee6f6a; --focus: #8db4ff;
+    --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #eef1f5; --surface: #ffffff; --raised: #f5f7fa; --line: #d5dbe4; --line-soft: #e4e8ee;
+      --ink: #1b2430; --muted: #5d6b7e; --faint: #8a96a8;
+      --signal: #f2b544; --signal-ink: #1f1604; --ok: #1f8a62; --bad: #c8423d; --focus: #2f62d0;
+      color-scheme: light;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  a { color: var(--focus); text-underline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  /* shell */
+  .shell { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; border-bottom: 1px solid var(--line-soft); }
+  .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+  .brand span { color: var(--muted); font-weight: 400; }
+  .spacer { flex: 1; }
+  .acct { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--surface); cursor: pointer; font-size: 13px; }
+  .acct:hover { border-color: var(--muted); }
+  .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .pip.ok { background: var(--ok); } .pip.warn { background: var(--signal); } .pip.bad { background: var(--bad); }
+  .main { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; min-height: 0; }
+
+  /* left */
+  .side { border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+  .tabs { display: flex; gap: 4px; padding: 10px 16px 0; border-bottom: 1px solid var(--line-soft); }
+  .tab { padding: 8px 12px; border: 0; background: none; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
+  .pane { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .pane[hidden] { display: none; }
+  .label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .hint.bad { color: var(--bad); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  select, input[type=text], input[type=password], input[type=number], textarea {
+    width: 100%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  textarea { resize: vertical; min-height: 84px; }
+  textarea.code, .code { font-family: var(--mono); font-size: 12.5px; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--muted); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--signal); color: var(--signal-ink); border-color: var(--signal); font-weight: 600; padding: 9px 20px; }
+  .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+  .btn.danger:hover { background: var(--bad); color: #fff; border-color: var(--bad); }
+  .btn.danger.solid { background: var(--bad); color: #fff; border-color: var(--bad); font-weight: 600; }
+  .btn.danger.solid:hover { filter: brightness(1.08); }
+  dialog.ask { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(420px, calc(100vw - 32px));
+    background: var(--surface); color: var(--ink); box-shadow: 0 24px 64px rgba(0,0,0,.45); }
+  dialog.ask::backdrop { background: rgba(10, 14, 22, .55); backdrop-filter: blur(3px); }
+  dialog.ask[open] { animation: pop .16s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+  .ask form { padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .ask h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .ask p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .ask .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  .btn.quiet { background: none; border-color: transparent; color: var(--muted); padding: 4px 6px; }
+  .btn.quiet:hover { color: var(--ink); }
+  .btn.small { padding: 4px 10px; font-size: 12.5px; }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .check input { accent-color: var(--signal); }
+
+  /* setup sections */
+  .setup { border: 1px solid var(--line-soft); border-radius: 8px; overflow: hidden; }
+  .setup details + details { border-top: 1px solid var(--line-soft); }
+  .setup summary { display: flex; align-items: baseline; gap: 12px; padding: 10px 12px; cursor: pointer; list-style: none; }
+  .setup summary::-webkit-details-marker { display: none; }
+  .setup summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+    transform: rotate(-45deg); flex: none; align-self: center; transition: transform .15s; }
+  .setup details[open] summary::before { transform: rotate(45deg); }
+  .setup summary b { font-weight: 500; width: 96px; flex: none; }
+  .setup summary .sum { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup summary .sum.changed { color: var(--signal); }
+  .body { padding: 4px 12px 14px 30px; display: flex; flex-direction: column; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line);
+    border-radius: 6px; font-size: 13px; cursor: pointer; background: var(--bg); user-select: none; }
+  .chip:has(input:checked) { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 14%, var(--bg)); }
+  .chip input { margin: 0; accent-color: var(--focus); }
+  .item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+  .item:last-child { border-bottom: 0; }
+  .item .name { font-weight: 500; }
+  .item .sub { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+  .tag { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+  .tag.warn { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
+  .drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; font-size: 13px; }
+  .drop.over { border-color: var(--focus); color: var(--ink); }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .preset { text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+  .preset[aria-checked="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 14%, var(--bg)); }
+  .preset .n { font-weight: 500; display: block; } .preset .s { font-size: 12px; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .subform { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 6px; background: var(--raised); }
+
+  /* history */
+  .runs { display: flex; flex-direction: column; }
+  .run { display: grid; grid-template-columns: 8px 1fr auto; gap: 10px; align-items: center; padding: 7px 8px;
+    border-radius: 6px; cursor: pointer; border: 0; background: none; text-align: left; width: 100%; }
+  .run:hover { background: var(--raised); }
+  .run[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--focus); }
+  .run .t { font-size: 13px; } .run .m { font-size: 12px; color: var(--muted); }
+  .s-running .pip { background: var(--signal); animation: blink 1s infinite; }
+  .s-succeeded .pip { background: var(--ok); } .s-failed .pip { background: var(--bad); }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  /* right: output */
+  .out { display: grid; min-height: 0; min-width: 0; }
+  .out.compare { grid-template-columns: 1fr 1fr; }
+  .col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .col + .col { border-left: 1px solid var(--line-soft); }
+  .runhead { padding: 14px 20px 12px; border-bottom: 1px solid var(--line-soft); }
+  .runhead .title { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); min-width: 0; }
+  .runhead .title strong { color: var(--ink); font-weight: 500; }
+  .runhead .title .id { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .readout { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 10px; }
+  .metric .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.15; }
+  .metric .k { font-size: 12px; color: var(--muted); }
+  .metric .d { font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .d.up { color: var(--bad); } .d.down { color: var(--ok); }
+  .cmpbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+  .cmpbar select { width: auto; max-width: 100%; padding: 5px 8px; font-size: 13px; }
+  .cfgline { margin-top: 8px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
+  .console { flex: 1; overflow: auto; margin: 0; padding: 16px 20px 40px; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .console .sys { color: var(--focus); } .console .log { color: var(--faint); }
+  .console .call { color: #c49bff; } .console .res { color: var(--muted); }
+  .console .err { color: var(--bad); } .console .done { color: var(--ok); }
+  .console .answer { display: block; margin: 10px 0; padding: 10px 14px; border-left: 2px solid var(--ok);
+    background: color-mix(in srgb, var(--ok) 6%, transparent); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
+  .fix { display: block; margin: 12px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
+    border-radius: 8px; background: color-mix(in srgb, var(--signal) 7%, transparent); font-family: var(--sans); white-space: normal; }
+  .fix b { display: block; font-weight: 600; margin-bottom: 2px; color: var(--ink); }
+  .fix p { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .fix .row { flex-wrap: wrap; }
+  .empty { margin: auto; max-width: 340px; text-align: center; color: var(--muted); padding: 40px 20px; }
+  .empty h2 { color: var(--ink); font-size: 16px; font-weight: 500; margin: 0 0 6px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  .toast[hidden] { display: none; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; word-break: break-all; }
+  h3 { font-size: 14px; font-weight: 600; margin: 0; }
+  .card { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line-soft); }
+  .card:last-child { border-bottom: 0; }
+  .signin-code { font: 600 20px var(--mono); letter-spacing: .08em; }
+
+  @media (max-width: 860px) {
+    .shell { height: auto; } .main { grid-template-columns: 1fr; }
+    .side { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+    .out.compare { grid-template-columns: 1fr; } .col + .col { border-left: 0; border-top: 1px solid var(--line-soft); }
+    .console { min-height: 50vh; } header { padding: 10px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand">Agent bench <span>for Cere sandboxes</span></div>
+    <div class="spacer"></div>
+    <button class="acct" id="acctChip" title="Account"><span class="pip" id="acctPip"></span><span id="acctText">Checking login…</span></button>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" data-tab="run">Run</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="account">Account</button>
+      </div>
+
+      <!-- RUN -->
+      <div class="pane" id="pane-run">
+        <div>
+          <label class="label" for="agent">Agent</label>
+          <div class="row">
+            <select id="agent" class="grow"></select>
+            <button class="btn" id="browse" title="Load an agent definition (.json) from your computer">Open file…</button>
+            <input type="file" id="browseFile" accept=".json,application/json" hidden>
+          </div>
+          <div class="hint" id="agentHint" style="margin-top:6px"></div>
+        </div>
+
+        <div>
+          <label class="label" for="input">Task</label>
+          <textarea id="input" placeholder="What should the agent do? ⌘↵ runs it"></textarea>
+          <div class="row" style="margin-top:10px; justify-content: space-between">
+            <button class="btn primary" id="run">Run agent</button>
+            <label class="check" title="Show this run next to the selected (or latest) run"><input type="checkbox" id="compare"> Compare with previous run</label>
+          </div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content: space-between; margin-bottom: 6px">
+            <span class="label" style="margin:0">Setup for this run</span>
+            <button class="btn quiet small" id="resetDef">Reset to saved</button>
+          </div>
+          <div class="setup" id="setup">
+            <details id="d-model"><summary><b>Model</b><span class="sum" id="s-model"></span></summary>
+              <div class="body"><select id="model"></select>
+                <div class="hint">Models your login can call on the inference gateway.</div></div></details>
+            <details id="d-tools"><summary><b>Tools</b><span class="sum" id="s-tools"></span></summary>
+              <div class="body"><div class="chips" id="tools"></div>
+                <div class="hint" id="toolsHint"></div></div></details>
+            <details id="d-mcp"><summary><b>MCP servers</b><span class="sum" id="s-mcp"></span></summary>
+              <div class="body"><div id="mcpList"></div>
+                <div class="subform">
+                  <div class="grid2"><input type="text" id="mcpName" placeholder="Name, e.g. notion"><input type="text" id="mcpUrl" placeholder="https://…/mcp"></div>
+                  <div class="grid2"><input type="text" id="mcpHeader" placeholder="Key header (optional)"><input type="text" id="mcpSecret" placeholder="Secret name, e.g. notion-mcp"></div>
+                  <input type="text" id="mcpTools" placeholder="Only these tools (comma-separated, optional)">
+                  <div class="row"><button class="btn small" id="mcpAdd">Add server</button><span class="hint" id="mcpErr"></span></div>
+                </div>
+                <div class="hint">Adding a server also allows its host. Its key never enters the sandbox: set the secret below.</div></div></details>
+            <details id="d-skills"><summary><b>Skills</b><span class="sum" id="s-skills"></span></summary>
+              <div class="body"><div class="drop" id="drop" tabindex="0">Drop SKILL.md files here, or click to choose</div>
+                <input type="file" id="skillFile" accept=".md,text/markdown,text/plain" multiple hidden>
+                <div id="skills"></div>
+                <div class="hint">Copied into the sandbox; the agent is told where they are.</div></div></details>
+            <details id="d-secrets"><summary><b>Secrets</b><span class="sum" id="s-secrets"></span></summary>
+              <div class="body"><div id="secrets"></div></div></details>
+            <details id="d-net"><summary><b>Network</b><span class="sum" id="s-net"></span></summary>
+              <div class="body"><div id="netList"></div>
+                <div class="subform">
+                  <div class="grid2"><input type="text" id="netHost" placeholder="api.example.com or *.example.com"><input type="text" id="netPath" placeholder="Path prefix (optional), /v1/"></div>
+                  <div class="chips" id="netMethods"><label class="chip"><input type="checkbox" value="GET" checked>GET</label><label class="chip"><input type="checkbox" value="POST">POST</label><label class="chip"><input type="checkbox" value="PUT">PUT</label><label class="chip"><input type="checkbox" value="PATCH">PATCH</label><label class="chip"><input type="checkbox" value="DELETE">DELETE</label><label class="chip"><input type="checkbox" value="HEAD">HEAD</label><label class="chip"><input type="checkbox" value="*">Any</label></div>
+                  <div class="row"><button class="btn small" id="netAdd">Allow host</button><span class="hint" id="netErr"></span></div>
+                </div>
+                <div class="hint">The sandbox can only reach hosts listed here, plus the model's. Everything else is refused.</div></div></details>
+            <details id="d-machine"><summary><b>Machine</b><span class="sum" id="s-machine"></span></summary>
+              <div class="body"><div class="presets" id="presets" role="radiogroup" aria-label="Machine size"></div>
+                <div class="hint" id="machineHint"></div></div></details>
+            <details id="d-limits"><summary><b>Limits</b><span class="sum" id="s-limits"></span></summary>
+              <div class="body">
+                <div class="grid2">
+                  <label><span class="hint">Max turns</span><input type="number" min="1" id="maxTurns"></label>
+                  <label><span class="hint">Timeout (seconds)</span><input type="number" min="0" id="timeout"></label>
+                </div>
+                <label><span class="hint">File access</span>
+                  <select id="policy"><option value="read-only">Read-only outside /workspace</option><option value="read-write">Read and write</option></select></label>
+              </div></details>
+            <details id="d-prompt"><summary><b>Instructions</b><span class="sum" id="s-prompt"></span></summary>
+              <div class="body"><textarea id="sysPrompt" rows="6"></textarea></div></details>
+            <details id="d-json"><summary><b>Definition</b><span class="sum">Edit everything as JSON</span></summary>
+              <div class="body"><textarea id="defJson" class="code" rows="16" spellcheck="false"></textarea>
+                <div class="row"><button class="btn small" id="applyJson">Apply JSON</button><button class="btn small" id="saveAgent" title="Save as an imported agent">Save as agent</button><span class="hint" id="jsonErr"></span></div></div></details>
+          </div>
+        </div>
+
+        <div>
+          <div class="row" style="justify-content: space-between; margin-bottom: 4px">
+            <span class="label" style="margin:0">History</span>
+            <button class="btn quiet small" id="refreshRuns">Refresh</button>
+          </div>
+          <div class="runs" id="runs"></div>
+        </div>
+      </div>
+
+      <!-- ACCOUNT -->
+      <div class="pane" id="pane-account" hidden>
+        <section class="card">
+          <div class="row"><h3 class="grow">Profile</h3><button class="btn small" id="newProfile">New profile</button></div>
+          <select id="profile"></select>
+          <dl class="kv" id="whoami"></dl>
+          <div class="hint">Each profile keeps its own login, so you can switch between accounts. “default” is the login your terminal’s <span class="code">cere</span> uses.</div>
+        </section>
+        <section class="card">
+          <h3>Sign in</h3>
+          <div class="row"><select id="days" style="width:auto"><option value="1">For 1 day</option><option value="7" selected>For 7 days</option><option value="30">For 30 days</option></select>
+            <button class="btn primary" id="signIn">Sign in with wallet</button></div>
+          <div id="signFlow" class="subform" hidden>
+            <div>1. Open the sign-in page and check it shows this code:</div>
+            <div class="row"><span class="signin-code" id="signCode"></span><a class="btn small" id="signLink" target="_blank" rel="noopener">Open sign-in page</a></div>
+            <div>2. Approve with your wallet, then paste the code the page shows:</div>
+            <div class="row"><input type="password" id="signPaste" class="grow" autocomplete="off" placeholder="Code from the page"><button class="btn" id="signFinish">Finish sign-in</button></div>
+          </div>
+          <details><summary class="hint" style="cursor:pointer">Use an access token instead</summary>
+            <div class="row" style="margin-top:8px"><input type="password" id="token" class="grow" autocomplete="off" placeholder="Access token from Developer Console"><button class="btn" id="useToken">Sign in</button></div></details>
+          <div class="row"><button class="btn" id="modelKey" title="Copies your login into the ddc-inference secret that agents use to call the model">Refresh model key</button>
+            <button class="btn quiet" id="signOut">Sign out</button></div>
+          <div class="hint">Agents call the model with a key copied from your login. Refresh it after signing in, or runs fail once the old login expires.</div>
+        </section>
+        <section class="card">
+          <h3>Agents in your bucket</h3>
+          <div class="hint">Listing saved agents needs an S3 credential. Create one in <a href="https://developer.compute.dev.ddcdragon.com/access-tokens?experimental=agents" target="_blank" rel="noopener">Developer Console › Access tokens</a> under “Agent definitions in your bucket”. It works for 24 hours.</div>
+          <div class="grid2"><input type="text" id="s3Id" placeholder="Access key ID"><input type="text" id="s3Bucket" placeholder="Bucket name"></div>
+          <input type="password" id="s3Secret" autocomplete="off" placeholder="Secret access key">
+          <div><button class="btn" id="saveS3">Save S3 credential</button></div>
+        </section>
+        <section class="card">
+          <h3>Stored secrets</h3>
+          <div id="secretList" class="hint">…</div>
+        </section>
+      </div>
+    </aside>
+
+    <main class="out" id="out"></main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog class="ask" id="ask" aria-labelledby="askTitle">
+  <form method="dialog">
+    <h2 id="askTitle"></h2>
+    <p id="askBody"></p>
+    <input type="text" id="askInput" autocomplete="off" hidden>
+    <p class="hint bad" id="askErr" hidden></p>
+    <div class="acts"><button class="btn" value="cancel" id="askCancel">Cancel</button><button class="btn primary" value="ok" id="askOk"></button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || `HTTP ${r.status}`); e.kind = j.kind; throw e; }
+  return j;
+}
+/* ask({title, body, ok, danger, input: {placeholder, validate}}) -> true/false, or the typed text / null */
+function ask({ title, body = "", ok = "OK", danger = false, input = null }) {
+  const d = $("ask");
+  $("askTitle").textContent = title; $("askBody").textContent = body; $("askBody").hidden = !body;
+  $("askOk").textContent = ok; $("askOk").className = danger ? "btn danger solid" : "btn primary";
+  $("askErr").hidden = true;
+  $("askInput").hidden = !input; $("askInput").value = ""; $("askInput").placeholder = input?.placeholder || "";
+  return new Promise(resolve => {
+    $("askOk").onclick = e => {
+      if (!input) return;
+      const v = $("askInput").value.trim(), err = input.validate?.(v);
+      if (err) { e.preventDefault(); $("askErr").textContent = err; $("askErr").hidden = false; $("askInput").focus(); }
+    };
+    d.onclose = () => resolve(d.returnValue === "ok" ? (input ? $("askInput").value.trim() : true) : (input ? null : false));
+    d.returnValue = "cancel";
+    d.showModal();
+    (input ? $("askInput") : danger ? $("askCancel") : $("askOk")).focus();
+  });
+}
+let toastT;
+function toast(msg) { $("toast").textContent = msg; $("toast").hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $("toast").hidden = true, 3500); }
+function ago(iso) {
+  if (!iso) return "";
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
+}
+function left(iso) {
+  const s = (Date.parse(iso) - Date.now()) / 1000;
+  if (s <= 0) return "expired";
+  return s < 3600 ? Math.round(s / 60) + " min left" : s < 172800 ? Math.round(s / 3600) + " h left" : Math.round(s / 86400) + " days left";
+}
+
+/* ---------------- state ---------------- */
+let saved = null, def = null, models = [], allTools = [], skills = [], runs = [], selectedRun = null, polling = null;
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------------- account ---------------- */
+async function loadAccount() {
+  try {
+    const a = await api("/api/account");
+    const me = a.me || {};
+    $("profile").innerHTML = a.profiles.map(p => `<option ${p === a.active ? "selected" : ""}>${esc(p)}</option>`).join("");
+    const rows = me.signed_in ? [["Bucket", me.bucket], ["Owner", me.owner], ["API", me.api],
+      ["Expires", me.expires_at ? `${new Date(me.expires_at).toLocaleString()} (${left(me.expires_at)})` : "unknown"],
+      ["S3 credential", me.s3 || "none"]] : [["Status", "Not signed in"]];
+    $("whoami").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    let cls = "bad", txt = "Not signed in";
+    if (me.signed_in) {
+      const secs = (Date.parse(me.expires_at) - Date.now()) / 1000;
+      cls = secs <= 0 ? "bad" : secs < 3600 ? "warn" : "ok";
+      txt = `Bucket ${me.bucket}, ${me.expires_at ? left(me.expires_at) : "signed in"}`;
+      if (a.active !== "default") txt = `${a.active}: ` + txt;
+    }
+    $("acctPip").className = "pip " + cls; $("acctText").textContent = txt;
+    return me;
+  } catch (e) { $("acctText").textContent = "Login check failed"; $("acctPip").className = "pip bad"; }
+}
+async function loadSecretList() {
+  try {
+    const { secrets } = await api("/api/secrets");
+    $("secretList").innerHTML = secrets.length ? secrets.map(s => `<div class="item"><div class="grow"><div class="name">${esc(s.name)}</div>
+      <div class="sub">${esc((s.hosts || []).join(", "))}${s.header ? ", header " + esc(s.header) : ""}</div></div>
+      <span class="tag">${s.agent ? "agent " + esc(s.agent) : "bucket"}</span></div>`).join("") : "No secrets stored yet.";
+  } catch (e) { $("secretList").textContent = e.message; }
+}
+async function afterLogin(msg) {
+  toast(msg); await loadAccount(); loadModels(); loadAgents(); loadSecretList();
+}
+$("acctChip").onclick = () => showTab("account");
+$("profile").onchange = async e => { await api("/api/account/switch", { name: e.target.value }); afterLogin("Switched to " + e.target.value); };
+$("newProfile").onclick = async () => {
+  const name = await ask({ title: "New profile", body: "A profile keeps its own login, so you can switch between accounts.",
+    ok: "Create profile", input: { placeholder: "e.g. team-test", validate: v => /^[a-z0-9][a-z0-9-]{0,62}$/.test(v) && v !== "default" ? "" : "Use lower-case letters, digits and -" } });
+  if (!name) return;
+  try { await api("/api/account/create", { name }); await loadAccount(); toast(`Created ${name}. Sign in to use it.`); } catch (e) { toast(e.message); }
+};
+let loginId = null;
+$("signIn").onclick = async () => {
+  $("signIn").disabled = true;
+  try {
+    const r = await api("/api/account/login/start", { days: +$("days").value });
+    loginId = r.login; $("signCode").textContent = r.code || "";
+    $("signLink").href = r.url; $("signFlow").hidden = false; $("signPaste").value = "";
+    window.open(r.url, "_blank", "noopener");
+  } catch (e) { toast(e.message); }
+  $("signIn").disabled = false;
+};
+$("signFinish").onclick = async () => {
+  if (!$("signPaste").value.trim()) return toast("Paste the code from the sign-in page first");
+  $("signFinish").disabled = true;
+  try { const r = await api("/api/account/login/finish", { login: loginId, code: $("signPaste").value });
+    $("signFlow").hidden = true; afterLogin("Signed in. Refresh the model key so agents can call the model."); }
+  catch (e) { toast(e.message); }
+  $("signFinish").disabled = false;
+};
+$("useToken").onclick = async () => {
+  try { await api("/api/account/token", { token: $("token").value }); $("token").value = ""; afterLogin("Signed in with the access token"); }
+  catch (e) { toast(e.message); }
+};
+$("signOut").onclick = async () => {
+  if (!await ask({ title: "Sign out of this profile?", body: "Its saved login and S3 credential are removed. Agents can't run until you sign in again.", ok: "Sign out", danger: true })) return;
+  try { await api("/api/account/logout", {}); afterLogin("Signed out"); } catch (e) { toast(e.message); }
+};
+$("modelKey").onclick = async () => {
+  const name = def?.model?.credential || "ddc-inference";
+  try { await api("/api/account/model-key", { name }); toast(`Model key ${name} refreshed from your login`); loadSecretList(); loadSecrets(); }
+  catch (e) { toast(e.message); }
+};
+$("saveS3").onclick = async () => {
+  try { await api("/api/account/s3", { access_key_id: $("s3Id").value, bucket: $("s3Bucket").value, secret: $("s3Secret").value });
+    $("s3Secret").value = ""; afterLogin("S3 credential saved; bucket agents are listed now"); }
+  catch (e) { toast(e.message); }
+};
+
+/* ---------------- tabs ---------------- */
+function showTab(t) {
+  document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === t));
+  $("pane-run").hidden = t !== "run"; $("pane-account").hidden = t !== "account";
+  if (t === "account") { loadAccount(); loadSecretList(); }
+}
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+/* ---------------- agents ---------------- */
+async function loadAgents(select) {
+  try {
+    const { agents, bucket_error } = await api("/api/agents");
+    const want = select || store.get("agent");
+    const label = { local: "agents folder", imported: "opened file", bucket: "bucket", starter: "starter" };
+    $("agent").innerHTML = agents.map(a => `<option value="${esc(a.name)}">${esc(a.name)} (${esc(a.source.split("+").map(s => label[s] || s).join(" + "))})</option>`).join("")
+      || `<option value="">No agents yet: open a file</option>`;
+    if (agents.some(a => a.name === want)) $("agent").value = want;
+    $("agentHint").innerHTML = bucket_error && bucket_error.startsWith("NotConfigured")
+      ? `Bucket agents aren't listed: add an S3 credential in <a href="#" id="goAcct">Account</a>.` : bucket_error ? esc(bucket_error) : "";
+    $("goAcct")?.addEventListener("click", e => { e.preventDefault(); showTab("account"); });
+    await onAgent();
+  } catch (e) { $("agentHint").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+}
+async function onAgent() {
+  const a = $("agent").value;
+  if (!a) return;
+  store.set("agent", a);
+  try { saved = (await api("/api/agents/" + encodeURIComponent(a))).definition; } catch (e) { toast(e.message); return; }
+  def = clone(saved); skills = [];
+  render(); loadSecrets(); loadRuns();
+}
+$("agent").onchange = onAgent;
+$("browse").onclick = () => $("browseFile").click();
+$("browseFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try { const d = JSON.parse(await f.text()); const r = await api("/api/agents/import", { definition: d });
+    toast(`Opened ${r.name}`); loadAgents(r.name); }
+  catch (err) { toast(err.message.includes("JSON") ? `${f.name} is not valid JSON` : err.message); }
+};
+
+/* ---------------- setup editor ---------------- */
+function changed(a, b) { return JSON.stringify(a ?? null) !== JSON.stringify(b ?? null); }
+function setSum(id, text, isChanged) { $(id).textContent = text; $(id).classList.toggle("changed", !!isChanged); }
+function render() {
+  if (!def) return;
+  const cc = def.harness === "claude-code";
+  // model
+  const cur = def.model?.model || "";
+  const names = [...new Set([cur, ...models.map(m => m.alias)].filter(Boolean))];
+  $("model").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}${n === saved.model?.model ? " (saved)" : ""}${modelServed(n) ? "" : ", not served right now"}${NOT_CHAT.test(n) ? ", not a chat model" : ""}</option>`).join("");
+  $("model").value = cur;
+  setSum("s-model", modelServed(cur) ? cur : `${cur}, not served right now`, changed(cur, saved.model?.model));
+  $("s-model").style.color = modelServed(cur) ? "" : "var(--bad)";
+  // tools
+  const on = new Set(def.tools || []);
+  $("tools").innerHTML = cc ? allTools.map(t => `<label class="chip"><input type="checkbox" value="${esc(t)}" ${on.has(t) ? "checked" : ""}>${esc(t)}</label>`).join("") : "";
+  $("toolsHint").textContent = cc ? "" : "This agent's container decides its own tools; it reads them from /workspace/agent.json.";
+  setSum("s-tools", (def.tools || []).join(", ") || "None", changed(def.tools || [], saved.tools || []));
+  // mcp
+  const srv = def.mcp_servers || [];
+  $("mcpList").innerHTML = srv.map((s, i) => `<div class="item"><div class="grow"><div class="name">${esc(s.name)}</div>
+      <div class="sub">${esc(s.url)}${s.tools?.length ? `, only ${esc(s.tools.join(", "))}` : ", all tools"}</div></div>
+      <button class="btn quiet small" data-rm-mcp="${i}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join("");
+  $("mcpList").querySelectorAll("[data-rm-mcp]").forEach(b => b.onclick = () => { def.mcp_servers.splice(+b.dataset.rmMcp, 1); render(); loadSecrets(); });
+  setSum("s-mcp", srv.map(s => s.name).join(", ") || "None", changed(srv, saved.mcp_servers || []));
+  // skills
+  $("skills").innerHTML = skills.map((s, i) => `<div class="item"><div class="grow"><div class="name">${esc(s.name)}</div><div class="sub">${esc(s.file)}</div></div>
+      <button class="btn quiet small" data-rm-skill="${i}">Remove</button></div>`).join("");
+  $("skills").querySelectorAll("[data-rm-skill]").forEach(b => b.onclick = () => { skills.splice(+b.dataset.rmSkill, 1); render(); });
+  setSum("s-skills", skills.map(s => s.name).join(", ") || "None", skills.length);
+  // network
+  const rules = def.egress?.allow || [];
+  $("netList").innerHTML = rules.map((r, i) => {
+    const uses = [r.credential, ...(r.placeholders || [])].filter(Boolean);
+    return `<div class="item"><div class="grow"><div class="name">${esc(r.host)}</div>
+      <div class="sub">${esc((r.methods || ["GET"]).join(", "))}${r.path_prefix ? " on " + esc(r.path_prefix) + "…" : ""}${uses.length ? ", adds secret " + esc(uses.join(", ")) : ""}</div></div>
+      <button class="btn quiet small" data-rm-net="${i}" aria-label="Remove ${esc(r.host)}">Remove</button></div>`;
+  }).join("") || `<div class="hint">No hosts allowed yet.</div>`;
+  $("netList").querySelectorAll("[data-rm-net]").forEach(b => b.onclick = async () => {
+    const r = def.egress.allow[+b.dataset.rmNet];
+    if ((r.credential || r.placeholders?.length) && !await ask({ title: `Remove ${r.host}?`,
+      body: "This host carries a secret, or an MCP server uses it. Without it those calls are refused.", ok: "Remove host", danger: true })) return;
+    def.egress.allow.splice(+b.dataset.rmNet, 1); render(); loadSecrets(); });
+  setSum("s-net", rules.map(r => r.host).join(", ") || "Model only", changed(rules, saved.egress?.allow || []));
+  // machine
+  const p = presetOf(def.resources);
+  $("presets").innerHTML = Object.entries(PRESETS).map(([k, v]) => `<button class="preset" role="radio" aria-checked="${p === k}" data-preset="${k}">
+      <span class="n">${v.label}</span><span class="s">${v.cpu} vCPU, ${v.memory >= 1024 ? v.memory / 1024 + " GB" : v.memory + " MB"}</span></button>`).join("");
+  $("presets").querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+    const { label, note, ...res } = PRESETS[b.dataset.preset]; def.resources = res; render(); });
+  $("machineHint").textContent = p ? PRESETS[p].note : `Custom: ${JSON.stringify(def.resources || {})}. Pick a size to replace it, or edit it in Definition.`;
+  setSum("s-machine", p ? PRESETS[p].label : "Custom", changed(def.resources, saved.resources));
+  // limits
+  $("maxTurns").value = def.max_turns ?? 30; $("timeout").value = def.timeout_s ?? 900;
+  $("policy").value = def.policy || "read-only";
+  setSum("s-limits", `${def.max_turns ?? 30} turns, ${Math.round((def.timeout_s || 900) / 60)} min, ${def.policy || "read-only"}`,
+    changed([def.max_turns, def.timeout_s, def.policy], [saved.max_turns, saved.timeout_s, saved.policy]));
+  // prompt
+  $("sysPrompt").value = def.system_prompt || "";
+  setSum("s-prompt", (def.system_prompt || "None").slice(0, 60), changed(def.system_prompt, saved.system_prompt));
+  // json
+  if (document.activeElement !== $("defJson")) $("defJson").value = JSON.stringify(def, null, 2);
+  $("jsonErr").textContent = "";
+}
+$("model").onchange = e => { def.model = { ...def.model, model: e.target.value }; render(); };
+$("tools").onchange = () => { def.tools = [...$("tools").querySelectorAll("input:checked")].map(i => i.value); render(); };
+const num = (v, f) => v === "" ? undefined : f(v);
+$("maxTurns").onchange = e => { def.max_turns = num(e.target.value, parseInt); render(); };
+$("timeout").onchange = e => { def.timeout_s = num(e.target.value, parseInt); render(); };
+const PRESETS = {
+  budget:   { label: "Budget",   cpu: 0.5, memory: 512,  cpu_limit: 1, memory_limit: 1024, disk: 512,
+              note: "Cheapest. Fine for chat-only agents and light tool use." },
+  standard: { label: "Standard", cpu: 1,   memory: 1024, cpu_limit: 2, memory_limit: 2048, disk: 1024,
+              note: "For agents that run scripts, fetch pages or install a package or two." },
+  powerful: { label: "Powerful", cpu: 2,   memory: 4096, cpu_limit: 4, memory_limit: 4096, disk: 4096,
+              note: "For builds, data work and big repos. 4 vCPU is the devnet maximum. You pay for what you request." },
+};
+function presetOf(r) {
+  if (!r) return "budget";  // no resources = the platform default, 0.5 vCPU / 512 MiB
+  return Object.keys(PRESETS).find(k => { const { label, note, ...v } = PRESETS[k];
+    return Object.keys(v).every(f => r[f] === v[f]) && Object.keys(r).every(f => f in v); }) || null;
+}
+$("netAdd").onclick = () => {
+  $("netErr").textContent = "";
+  const host = $("netHost").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+  if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) { $("netErr").textContent = "Enter a host like api.example.com or *.example.com"; return; }
+  let methods = [...$("netMethods").querySelectorAll("input:checked")].map(i => i.value);
+  if (methods.includes("*")) methods = ["*"];
+  if (!methods.length) { $("netErr").textContent = "Pick at least one method"; return; }
+  const rule = { host, methods };
+  const path = $("netPath").value.trim();
+  if (path) rule.path_prefix = path.startsWith("/") ? path : "/" + path;
+  def.egress = { ...(def.egress || {}), allow: [...(def.egress?.allow || []), rule] };
+  $("netHost").value = ""; $("netPath").value = "";
+  render(); toast(`Allowed ${host}`);
+};
+$("policy").onchange = e => { def.policy = e.target.value; render(); };
+$("sysPrompt").onchange = e => { def.system_prompt = e.target.value; render(); };
+$("resetDef").onclick = () => { def = clone(saved); skills = []; render(); loadSecrets(); toast("Setup reset to the saved definition"); };
+$("applyJson").onclick = () => {
+  try { def = JSON.parse($("defJson").value); $("defJson").blur(); render(); loadSecrets(); toast("Definition applied"); }
+  catch (e) { $("jsonErr").textContent = "Not valid JSON: " + e.message; $("jsonErr").className = "hint bad"; }
+};
+$("saveAgent").onclick = async () => {
+  try { const d = JSON.parse($("defJson").value); const r = await api("/api/agents/import", { definition: d }); toast(`Saved ${r.name}`); loadAgents(r.name); }
+  catch (e) { $("jsonErr").textContent = e.message; $("jsonErr").className = "hint bad"; }
+};
+$("mcpAdd").onclick = async () => {
+  $("mcpErr").textContent = "";
+  const body = { definition: def, name: $("mcpName").value.trim(), url: $("mcpUrl").value.trim(),
+    header: $("mcpHeader").value.trim(), secret: $("mcpSecret").value.trim(),
+    tools: $("mcpTools").value.split(",").map(s => s.trim()).filter(Boolean) };
+  if (!body.name || !body.url) { $("mcpErr").textContent = "Name and URL are required"; return; }
+  if (!!body.header !== !!body.secret) { $("mcpErr").textContent = "Give both a key header and a secret name, or neither"; return; }
+  try { def = (await api("/api/mcp/add", body)).definition; ["mcpName", "mcpUrl", "mcpHeader", "mcpSecret", "mcpTools"].forEach(i => $(i).value = "");
+    render(); loadSecrets(); toast(`Added ${body.name}`); }
+  catch (e) { $("mcpErr").textContent = e.message; }
+};
+
+/* skills */
+function skillName(file, text) { const m = text.match(/^---[\s\S]*?^name:\s*(.+)$/m); return (m ? m[1] : file.name.replace(/\.md$/i, "")).trim(); }
+async function addSkillFiles(list) {
+  for (const f of list) {
+    if (f.size > 256 * 1024) { toast(`${f.name} is over 256 KiB`); continue; }
+    const text = await f.text(); skills.push({ name: skillName(f, text), content: text, file: f.name });
+  }
+  render();
+}
+$("drop").onclick = () => $("skillFile").click();
+$("drop").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("skillFile").click(); } };
+$("skillFile").onchange = e => { addSkillFiles(e.target.files); e.target.value = ""; };
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); addSkillFiles(e.dataTransfer.files); };
+
+/* secrets */
+const runSecrets = {};
+async function loadSecrets() {
+  if (!def) return;
+  try {
+    const { secrets } = await api("/api/agent-secrets", { definition: def, agent: def.name });
+    const missing = secrets.filter(s => !s.stored && !runSecrets[s.name]).length;
+    setSum("s-secrets", secrets.length ? (missing ? `${missing} missing` : `${secrets.length} ready`) : "None needed", missing);
+    if (missing) $("s-secrets").style.color = "var(--bad)"; else $("s-secrets").style.color = "";
+    $("secrets").innerHTML = secrets.map(s => {
+      const what = s.use === "model" ? "Model key" : s.use === "placeholder" ? `MCP key, header ${s.header}` : "Sent as Authorization";
+      const tag = runSecrets[s.name] ? `<span class="tag warn">This run only</span>` : s.stored ? `<span class="tag ok">Stored for ${s.stored === "agent" ? "this agent" : "the bucket"}</span>` : `<span class="tag bad">Missing</span>`;
+      return `<div class="item"><div class="grow"><div class="name">${esc(s.name)}</div><div class="sub">${esc(what)} to ${esc(s.hosts.join(", "))}</div>
+        <div data-sec-box="${esc(s.name)}" ${runSecrets[s.name] || !s.stored ? "" : "hidden"} style="margin-top:6px">
+          <input type="password" autocomplete="off" data-sec="${esc(s.name)}" value="${esc(runSecrets[s.name] || "")}" placeholder="${s.use === "placeholder" ? "Key value" : "Token, or a full 'Bearer …' value"}"></div>
+        ${s.stored && !runSecrets[s.name] ? `<button class="btn quiet small" data-sec-open="${esc(s.name)}" style="padding-left:0">Use another key for this run</button>` : ""}
+        </div>${tag}</div>`;
+    }).join("") || `<div class="hint">This agent needs no secrets.</div>`;
+    $("secrets").querySelectorAll("[data-sec-open]").forEach(b => b.onclick = () => {
+      $("secrets").querySelector(`[data-sec-box="${b.dataset.secOpen}"]`).hidden = false; b.remove(); });
+    $("secrets").querySelectorAll("[data-sec]").forEach(i => i.onchange = () => {
+      if (i.value.trim()) runSecrets[i.dataset.sec] = i.value; else delete runSecrets[i.dataset.sec]; loadSecrets(); });
+  } catch (e) { $("secrets").innerHTML = `<div class="hint bad">${esc(e.message)}</div>`; }
+}
+
+/* models / tools */
+async function loadModels() {
+  try { models = (await api("/api/models")).models; } catch { models = []; }
+  render();
+}
+
+/* ---------------- history ---------------- */
+async function loadRuns() {
+  const a = $("agent").value;
+  try {
+    runs = (await api(`/api/runs?limit=20&agent=${encodeURIComponent(a)}`)).runs;
+    $("runs").innerHTML = runs.length ? runs.map((r, i) => `<button class="run s-${esc(r.state)}" data-i="${i}" ${selectedRun === r.sandbox_id ? 'aria-current="true"' : ""} title="${esc(r.detail || r.state)}">
+      <span class="pip"></span><span><span class="t">${esc(r.state[0].toUpperCase() + r.state.slice(1))}</span> <span class="m">${esc(r.model || "")}</span></span><span class="m">${ago(r.created_at)}</span></button>`).join("")
+      : `<div class="hint">No runs yet. Write a task and run the agent.</div>`;
+    $("runs").querySelectorAll(".run").forEach(b => b.onclick = () => openRun(runs[+b.dataset.i].sandbox_id));
+  } catch (e) { $("runs").innerHTML = `<div class="hint bad">${esc(e.message)}</div>`; }
+}
+$("refreshRuns").onclick = loadRuns;
+
+/* ---------------- output pane ---------------- */
+function column(id) {
+  const picker = id === "colA" ? `<label class="cmpbar"><span>Compared with</span><select id="cmpPick"></select></label>` : "";
+  return `<section class="col" id="${id}"><div class="runhead">${picker}<div class="title"></div><div class="readout"></div><div class="cfgline"></div></div><pre class="console"></pre></section>`;
+}
+function layout(compare) {
+  $("out").className = "out" + (compare ? " compare" : "");
+  $("out").innerHTML = compare ? column("colB") + column("colA") : column("colB");
+  cmp.result = null;
+}
+/* compare: this run (colB, left) against a picked earlier run of the same agent (colA, right) */
+const cmp = { result: null };
+async function mountCompare(curId, curCreated) {
+  const cands = runs.filter(r => r.sandbox_id !== curId && (r.state === "succeeded" || r.state === "failed"));
+  if (!cands.length) {
+    $("colA").querySelector(".console").textContent = "";
+    $("cmpPick").innerHTML = `<option>No other runs of this agent yet</option>`; $("cmpPick").disabled = true;
+    return line("colA", "sys", "Run this agent again to have something to compare with.");
+  }
+  const cur = curCreated ? Date.parse(curCreated) : Date.now();
+  const first = cands.find(r => Date.parse(r.created_at) < cur) || cands[0];
+  $("cmpPick").innerHTML = cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(ago(r.created_at))}, ${esc(r.model || "model unknown")}, ${esc(r.state)}</option>`).join("");
+  $("cmpPick").value = first.sandbox_id;
+  $("cmpPick").onchange = e => loadCompare(e.target.value);
+  await loadCompare(first.sandbox_id);
+}
+async function loadCompare(id) {
+  const r = await showStored("colA", id, "");
+  cmp.result = r?.result || null;
+  const b = $("colB");
+  if (b?._info) renderHead("colB", b._info);
+}
+function emptyState() {
+  $("out").className = "out";
+  $("out").innerHTML = `<div class="empty"><h2>Nothing run yet</h2>Pick an agent, write a task and choose Run agent. Its events stream here as they happen.</div>`;
+}
+function line(col, cls, text) {
+  const con = $(col).querySelector(".console");
+  const s = document.createElement("span"); s.className = cls; s.textContent = text + (cls === "answer" ? "" : "\n");
+  const stick = con.scrollTop + con.clientHeight >= con.scrollHeight - 40;
+  con.appendChild(s); if (stick) con.scrollTop = con.scrollHeight;
+}
+const short = (v, n = 300) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > n ? s.slice(0, n) + "…" : (s ?? ""); };
+function metrics(r) {
+  if (!r) return null;
+  const u = r.model_usage || {};
+  return { turns: r.turns, calls: r.tool_calls, secs: r.duration_ms != null ? r.duration_ms / 1000 : r.duration_s,
+           tin: u.input_tokens, tout: u.output_tokens, cost: u.cost_usd_as_reported };
+}
+function fmt(k, v) {
+  if (v == null || Number.isNaN(v)) return "–";
+  if (k === "secs") return v.toFixed(1) + " s";
+  if (k === "cost") return "$" + v.toFixed(4);
+  return Math.round(v).toLocaleString();
+}
+function renderHead(col, info) {
+  const el = $(col);
+  el._info = info;
+  const st = info.state || "running";
+  el.querySelector(".title").innerHTML = `<span class="pip ${st === "succeeded" ? "ok" : st === "failed" ? "bad" : "warn"}"></span>
+    <strong>${esc(info.tag || "")}</strong><span class="id grow" title="${esc(info.sandbox_id || "")}">${esc(info.sandbox_id || "starting sandbox…")}</span>
+    ${info.sandbox_id && st === "running" ? `<button class="btn small danger" data-stop="${esc(info.sandbox_id)}" title="Terminate this run's sandbox">Terminate</button>` : ""}
+    ${info.sandbox_id && (st === "succeeded" || st === "failed") ? `<button class="btn small" data-rerun="${esc(info.sandbox_id)}" title="Load this run's task and setup, then run it again">Run again</button>` : ""}`;
+  el.querySelector("[data-rerun]")?.addEventListener("click", e => rerun(e.target.dataset.rerun));
+  el.querySelector("[data-stop]")?.addEventListener("click", async e => {
+    if (!await ask({ title: "Terminate this run?", body: "Its sandbox stops now. Output the agent has written so far is kept.", ok: "Terminate", danger: true })) return;
+    e.target.disabled = true;
+    try { await api("/api/runs/stop", { sandbox_id: e.target.dataset.stop }); toast("Run terminated"); loadRuns(); }
+    catch (err) { toast(err.message); e.target.disabled = false; }
+  });
+  const m = metrics(info.result), o = col === "colB" && cmp.result && !info.result?.error && !cmp.result.error ? metrics(cmp.result) : null;
+  const keys = [["turns", "Turns"], ["calls", "Tool calls"], ["secs", "Time"], ["tin", "Tokens in"], ["tout", "Tokens out"], ["cost", "Cost"]];
+  el.querySelector(".readout").innerHTML = keys.map(([k, label]) => {
+    const v = m?.[k];
+    let d = "";
+    if (o && v != null && o[k] != null && v !== o[k]) {
+      const diff = v - o[k];
+      d = `<span class="d ${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${fmt(k, Math.abs(diff))}</span>`;
+    }
+    return `<div class="metric"><div class="v">${fmt(k, v)}${d}</div><div class="k">${label}</div></div>`;
+  }).join("");
+  const c = info.config;
+  el.querySelector(".cfgline").innerHTML = c ? [c.model && `<span class="tag">${esc(c.model)}</span>`,
+    ...(c.tools || []).map(t => `<span class="tag">${esc(t)}</span>`),
+    ...(c.mcp || []).map(t => `<span class="tag">MCP ${esc(t)}</span>`),
+    ...(c.skills || []).map(t => `<span class="tag">Skill ${esc(t)}</span>`)].filter(Boolean).join("") : "";
+}
+function cfgFromDef(d) { return d && typeof d === "object" ? { model: d.model?.model, tools: d.tools || [], mcp: (d.mcp_servers || []).map(s => s.name), skills: [] } : null; }
+
+async function showStored(col, sandboxId, tag) {
+  const con = $(col).querySelector(".console"); con.textContent = "";
+  renderHead(col, { sandbox_id: sandboxId, tag, state: "loading" });
+  line(col, "sys", "Loading the run's saved files…");
+  try {
+    const o = await api("/api/runs/" + sandboxId);
+    con.textContent = "";
+    const result = typeof o.result === "object" ? o.result : null;
+    renderHead(col, { sandbox_id: sandboxId, tag, state: o.state, result, config: cfgFromDef(o.definition) });
+    if (o.input) line(col, "sys", "Task: " + o.input);
+    const failed = !!(result?.error || o.state === "failed");
+    if (o.detail && o.detail !== result?.error) line(col, "err", o.detail);
+    if (o.output && !(failed && o.output.startsWith("(no output)"))) line(col, failed ? "res" : "answer", o.output);
+    else if (o.output_error) line(col, "err", "No output saved (files are kept for 24 hours after a run).");
+    if (result?.error) line(col, "err", result.error);
+    fixit(col, [result?.error, o.detail].filter(Boolean).join(" "), sandboxId);
+    return { result, definition: o.definition };
+  } catch (e) { line(col, "err", e.message); return null; }
+}
+async function openRun(id) {
+  selectedRun = id; loadRuns();
+  const compare = $("compare").checked;
+  layout(compare);
+  const r = runs.find(x => x.sandbox_id === id);
+  if (compare) mountCompare(id, r?.created_at);
+  showStored("colB", id, compare ? "This run" : $("agent").value);
+}
+$("compare").onchange = () => { if (selectedRun && !$("run").disabled) openRun(selectedRun); };
+
+/* models the gateway serves that can chat (the list also has speech/embedding models) */
+const NOT_CHAT = /embed|parakeet|pyannote|wavlm|emotion|titanet|ser-odyssey|whisper|tts/i;
+const chatModels = () => models.map(m => m.alias).filter(a => !NOT_CHAT.test(a));
+const modelServed = m => !models.length || models.some(x => x.alias === m);
+async function runWithModel(m) { def.model = { ...def.model, model: m }; render(); run(); }
+
+/* ---------------- help for known failures ---------------- */
+function openSetup(id) { showTab("run"); const d = $(id); d.open = true; d.scrollIntoView({ block: "center", behavior: "smooth" }); }
+async function loginExpired() {
+  const me = await loadAccount();
+  return !me?.signed_in || (me.expires_at && Date.parse(me.expires_at) <= Date.now());
+}
+const FIXES = [
+  { test: /issue with the selected model|model .{0,40}not found|model_not_found/i, make: () => {
+      const alts = chatModels().filter(m => m !== def?.model?.model).slice(0, 3);
+      return { title: `The gateway doesn't serve ${def?.model?.model || "this model"} right now`,
+        body: alts.length ? "Run again with a model it does serve, or pick one under Model." : "Pick another model under Model.",
+        actions: [...alts.map((m, i) => [`Run with ${m}`, () => runWithModel(m), i === 0 ? "primary" : ""]), ["Open Model", () => openSetup("d-model")]] };
+  } },
+  { test: /token expired|401 .*expired|invalid token|token is invalid/i, async make(sb) {
+      if (await loginExpired()) return { title: "Your login has expired",
+        body: "Sign in again; runs then use your new login automatically.",
+        actions: [["Sign in", () => showTab("account"), "primary"]] };
+      return { title: "The model key had expired",
+        body: "Runs now take the model key from your current login, so running it again should work.",
+        actions: [sb && ["Run again", () => rerun(sb), "primary"], ["Refresh stored model key", () => $("modelKey").click()]] };
+  } },
+  { test: /needs the secret|MissingSecrets|which the bucket does not hold/i, make: () => ({ title: "A secret is missing",
+      body: "Paste a value for this run in Secrets, or store one for the agent.", actions: [["Open Secrets", () => openSetup("d-secrets"), "primary"]] }) },
+  { test: /host not in the sandbox's allow-list|Socket is closed|Tunnel connection failed|403 Forbidden|ECONNREFUSED|refused before any content/i,
+    make: () => ({ title: "The sandbox couldn't reach a host",
+      body: "Only hosts listed under Network are reachable. Add the sites this task needs, then run again.",
+      actions: [["Open Network", () => openSetup("d-net"), "primary"]] }) },
+  { test: /timeout|timed out|max.?turns/i, make: () => ({ title: "The run hit a limit",
+      body: "Give it more turns or time under Limits, or a bigger Machine.", actions: [["Open Limits", () => openSetup("d-limits"), "primary"], ["Open Machine", () => openSetup("d-machine")]] }) },
+  { test: /NotConfigured|no S3 credential/i, make: () => ({ title: "No S3 credential",
+      body: "Bucket agents need an S3 credential. Add one in Account.", actions: [["Open Account", () => showTab("account"), "primary"]] }) },
+  { test: /oom_killed|out of memory|memory_reclaimed/i, make: () => ({ title: "The sandbox ran out of memory",
+      body: "Pick a bigger Machine and run again.", actions: [["Open Machine", () => openSetup("d-machine"), "primary"]] }) },
+];
+async function fixit(col, text, sb) {
+  const f = text && FIXES.find(x => x.test.test(text));
+  if (!f) return;
+  const c = await f.make(sb);
+  const con = $(col)?.querySelector(".console");
+  if (!con || con.querySelector(".fix")) return;
+  const card = document.createElement("div"); card.className = "fix";
+  card.innerHTML = `<b>${esc(c.title)}</b><p>${esc(c.body)}</p><div class="row"></div>`;
+  c.actions.filter(Boolean).forEach(([label, fn, kind]) => {
+    const b = document.createElement("button"); b.className = "btn small" + (kind === "primary" ? " primary" : "");
+    b.textContent = label; b.onclick = fn; card.querySelector(".row").appendChild(b);
+  });
+  con.appendChild(card); con.scrollTop = con.scrollHeight;
+}
+
+/* ---------------- run ---------------- */
+function renderEvent(col, ev) {
+  const f = ev.fields || {};
+  switch (ev.name) {
+    case "config": return line(col, "sys", `Running with ${f.model}; tools: ${(f.tools || []).join(", ") || "none"}`
+      + (f.mcp?.length ? `; MCP: ${f.mcp.join(", ")}` : "") + (f.skills?.length ? `; skills: ${f.skills.join(", ")}` : "")
+      + (() => { const mk = def?.model?.credential; const rs = (f.run_secrets || []).filter(n => n !== mk);
+          return ((f.run_secrets || []).includes(mk) ? "; model key from your login" : "") + (rs.length ? `; run-only secrets: ${rs.join(", ")}` : ""); })());
+    case "sandbox": return line(col, "sys", `Sandbox ${f.sandbox_id} started in ${f.startup_ms} ms`);
+    case "log": return line(col, "log", f.message ?? short(f));
+    case "text": return line(col, "", f.text ?? short(f));
+    case "tool_call": return line(col, "call", "› " + f.tool + " " + short(f.input, 400));
+    case "tool_result": return line(col, "res", "‹ " + short(f.output ?? f.result ?? f, 400));
+    case "denied": return line(col, "err", `Blocked ${f.tool}: ${f.reason || ""}`);
+    case "output": return line(col, "answer", f.output ?? "");
+    case "done": if (f.error) { line(col, "err", f.error); fixit(col, f.error, $(col)._info?.sandbox_id); } return;
+    case "error": line(col, "err", f.msg); return fixit(col, f.msg, null);
+    case "end": return line(col, f.state === "succeeded" ? "done" : "err", f.state === "succeeded" ? "Run finished" : "Run failed");
+    default: return line(col, "log", ev.name + " " + short(f));
+  }
+}
+const runMemo = {};  // sandbox id -> exact setup used from this page (skills included)
+const SKILL_HINT = /\n*Skills for this run are in \/workspace\/\.claude\/skills\/[\s\S]*?and follow it\./;
+async function rerun(id) {
+  let memo = runMemo[id];
+  if (!memo) {
+    try {
+      const o = await api("/api/runs/" + id);
+      if (typeof o.definition !== "object" || !o.input) return toast("That run's saved files are gone (they're kept for 24 hours)");
+      const d = clone(o.definition);
+      const hadSkills = SKILL_HINT.test(d.system_prompt || "");
+      if (hadSkills) d.system_prompt = d.system_prompt.replace(SKILL_HINT, "").trim();
+      memo = { definition: d, skills: [], input: o.input, note: hadSkills ? "Its skill files weren't saved; drop them in again before running." : "" };
+    } catch (e) { return toast(e.message); }
+  }
+  def = clone(memo.definition); skills = memo.skills.map(s => ({ ...s })); $("input").value = memo.input;
+  selectedRun = id; render(); loadSecrets(); loadRuns(); showTab("run");
+  if (memo.note) { $("d-skills").open = true; return toast("Setup loaded. " + memo.note); }
+  run();
+}
+async function run() {
+  const agent = $("agent").value, input = $("input").value.trim();
+  if (!agent) return toast("Pick an agent first");
+  if (!input) { $("input").focus(); return toast("Write a task for the agent first"); }
+  const me = await loadAccount();
+  if (!me?.signed_in || (me.expires_at && Date.parse(me.expires_at) <= Date.now())) {
+    showTab("account");
+    return toast("Your login has expired. Sign in again, then run.");
+  }
+  const cur = def?.model?.model;
+  if (cur && !modelServed(cur)) {
+    const alt = chatModels()[0];
+    const go = await ask({ title: `${cur} isn't served right now`,
+      body: alt ? `The inference gateway doesn't list ${cur} at the moment. Run with ${alt} instead?` : `The inference gateway doesn't list ${cur}. Pick another model under Model.`,
+      ok: alt ? `Run with ${alt}` : "Open Model" });
+    if (!go) return;
+    if (!alt) return openSetup("d-model");
+    def.model = { ...def.model, model: alt }; render();
+  }
+  const compare = $("compare").checked;
+  const prevId = compare ? "picker" : null;
+  layout(compare);
+  renderHead("colB", { tag: compare ? "This run" : agent, state: "running" });
+  if (compare) {
+    // a rerun compares with the run it came from; otherwise the latest earlier run
+    const pick = selectedRun && runs.some(r => r.sandbox_id === selectedRun) ? selectedRun : null;
+    await mountCompare(null, null);
+    if (pick) { $("cmpPick").value = pick; await loadCompare(pick); }
+  }
+  $("run").disabled = true; $("run").textContent = "Running…";
+  try {
+    const sentDef = clone(def), sentSkills = skills.map(s => ({ ...s }));
+    const { job } = await api("/api/run", { agent, input, definition: def, skills: skills.map(s => ({ name: s.name, content: s.content })),
+      secrets: Object.keys(runSecrets).length ? runSecrets : undefined });
+    let next = 0, listed = false, sbId = null, lastErr = "";
+    const finish = () => { clearInterval(polling); $("run").disabled = false; $("run").textContent = "Run agent"; loadRuns(); };
+    clearInterval(polling);
+    polling = setInterval(async () => {
+      try {
+        const j = await api(`/api/jobs/${job}?since=${next}`);
+        if (lastErr) { line("colB", "sys", "Console is back; following the run again"); lastErr = ""; }
+        j.events.forEach(ev => renderEvent("colB", ev)); next = j.next; sbId = j.sandbox_id || sbId;
+        renderHead("colB", { tag: prevId ? "This run" : agent, sandbox_id: j.sandbox_id, state: j.state, result: j.result, config: j.config });
+        if (j.sandbox_id && !listed) { listed = true; selectedRun = null; loadRuns();
+          runMemo[j.sandbox_id] = { definition: sentDef, skills: sentSkills, input }; }
+        if (j.state !== "running") finish();
+      } catch (e) {
+        if (e.message === "no such job") {
+          // The console restarted and lost this run's live stream; the sandbox carries on.
+          finish();
+          if (!sbId) return line("colB", "err", "The console restarted before the sandbox started; run the agent again.");
+          line("colB", "sys", "The console restarted, so live events are gone. Following the sandbox until it ends…");
+          return watchSandbox(sbId, prevId ? "This run" : agent);
+        }
+        if (e.message !== lastErr) { line("colB", "err", `Can't reach the console (${e.message}); retrying`); lastErr = e.message; }
+      }
+    }, 1000);
+  } catch (e) { line("colB", "err", e.message); $("run").disabled = false; $("run").textContent = "Run agent"; }
+}
+async function watchSandbox(id, tag) {
+  for (;;) {
+    let o;
+    try { o = await api("/api/runs/" + id); } catch { await new Promise(r => setTimeout(r, 5000)); continue; }
+    if (o.state !== "running") { await showStored("colB", id, tag); return loadRuns(); }
+    renderHead("colB", { tag, sandbox_id: id, state: "running" });
+    await new Promise(r => setTimeout(r, 5000));
+  }
+}
+$("run").onclick = run;
+$("input").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run(); });
+
+/* ---------------- boot ---------------- */
+emptyState();
+(async () => {
+  try { allTools = (await api("/api/tools")).tools; } catch {}
+  await loadAccount();
+  loadModels();
+  await loadAgents();
+  setInterval(loadAccount, 60000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+"""cerekit — shared helpers for driving cere agents (used by cere-iter.py and agent-console).
+
+One place for: per-run definition overrides (model, tools, skills) and model discovery.
+"""
+import json
+import re
+import urllib.request
+
+# Tools the claude-code harness accepts (docs: experimental/agents, "tools").
+CLAUDE_CODE_TOOLS = ["Bash", "Read", "Write", "Edit", "NotebookEdit", "Grep", "Glob",
+                     "WebFetch", "WebSearch"]
+_BY_LOWER = {t.lower(): t for t in CLAUDE_CODE_TOOLS}
+
+SKILLS_DIR = ".claude/skills"  # relative paths in Agent.run(files=) land under /workspace
+SKILLS_HINT = ("Skills for this run are in /workspace/{dir}/<name>/SKILL.md ({names}). "
+               "Before acting, read the SKILL.md whose description fits the task and follow it.")
+
+
+def normalize_tools(tools):
+    """'bash,webfetch' or ['Bash', 'webfetch'] -> ['Bash', 'WebFetch']; ValueError on unknown."""
+    if isinstance(tools, str):
+        tools = tools.split(",")
+    names = [t.strip() for t in tools if t and t.strip()]
+    bad = [t for t in names if t.lower() not in _BY_LOWER]
+    if bad:
+        raise ValueError(f"unknown tool(s): {', '.join(bad)}; valid: {', '.join(CLAUDE_CODE_TOOLS)}")
+    return [_BY_LOWER[t.lower()] for t in names]
+
+
+def skill_slug(name):
+    s = re.sub(r"[^a-z0-9-]+", "-", name.lower().removesuffix(".md")).strip("-")
+    return s or "skill"
+
+
+def apply_overrides(defn, tools=None, model=None, skills=None):
+    """Copy of the definition with overrides, plus the extra run files.
+
+    tools: None = keep the definition's; a list/str (even empty) = replace.
+    model: model id/alias for model.model.
+    skills: [{"name", "content"}] -> files at .claude/skills/<slug>/SKILL.md and a
+            system-prompt pointer (the runner does not auto-load skills).
+    Returns (definition, files).
+    """
+    d = json.loads(json.dumps(defn))
+    files = {}
+    if tools is not None:
+        d["tools"] = normalize_tools(tools)
+    if model:
+        d.setdefault("model", {})["model"] = model
+    if skills:
+        slugs = []
+        for sk in skills:
+            slug = skill_slug(sk.get("name") or "skill")
+            while slug in slugs:
+                slug += "-2"
+            slugs.append(slug)
+            files[f"{SKILLS_DIR}/{slug}/SKILL.md"] = sk["content"]
+        hint = SKILLS_HINT.format(dir=SKILLS_DIR, names=", ".join(slugs))
+        d["system_prompt"] = ((d.get("system_prompt") or "") + "\n\n" + hint).strip()
+    return d, files
+
+
+def list_models(token, base_url="https://inference-gateway.compute.dev.ddcdragon.com/anthropic"):
+    """Models the login can call: [{"id", "alias"}]. alias is what a definition's model.model takes."""
+    req = urllib.request.Request(base_url.rstrip("/") + "/v1/models",
+                                 headers={"Authorization": f"Bearer {token}", "x-api-key": token})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.load(r).get("data", [])
+    out = []
+    for m in data:
+        mid = m.get("id", "")
+        parts = mid.split("/")
+        out.append({"id": mid, "alias": parts[1] if len(parts) == 3 else mid})
+    return out
+
+
+def secret_targets(defn):
+    """{secret name: {"hosts", "use", "header"}} for every credential a definition names.
+
+    use: "model" (model.credential), "egress" (a rule's credential: the proxy sets the header),
+    "placeholder" (cere:<name> in an MCP header: the proxy swaps the placeholder for the value).
+    """
+    from urllib.parse import urlparse
+    out = {}
+    m = defn.get("model") or {}
+    if m.get("credential"):
+        out[m["credential"]] = {"hosts": [urlparse(m.get("base_url", "")).hostname],
+                                "use": "model", "header": "Authorization"}
+    for rule in (defn.get("egress") or {}).get("allow", []):
+        named = [(rule.get("credential"), "egress")] + [(n, "placeholder") for n in rule.get("placeholders") or []]
+        for name, use in named:
+            if not name:
+                continue
+            t = out.setdefault(name, {"hosts": [], "use": use, "header": "Authorization"})
+            if rule.get("host") and rule["host"] not in t["hosts"]:
+                t["hosts"].append(rule["host"])
+    for srv in defn.get("mcp_servers") or []:
+        for hdr, val in (srv.get("headers") or {}).items():
+            for name, t in out.items():
+                if t["use"] == "placeholder" and f"cere:{name}" in str(val):
+                    t["header"] = hdr
+    return out
+
+
+def run_secret(cere, name, value, target):
+    """A run-only secret. Placeholders get the raw value; for a header the proxy sets,
+    a bare token is sent as 'Bearer <token>' and a value with a space as-is."""
+    value = value.strip()
+    if target["use"] == "placeholder" or " " in value:
+        return cere.Secret.from_value(name, value, hosts=target["hosts"], header=target["header"])
+    return cere.Secret.bearer(name, value, hosts=target["hosts"])
+
+
+def add_mcp_server(defn, name, url, header=None, secret=None, tools=None):
+    """Copy of the definition with a remote MCP server and the egress rule it needs.
+    header+secret: the server's key goes in as placeholder cere:<secret> (never enters the sandbox);
+    header 'Authorization' gets 'Bearer cere:<secret>'."""
+    from urllib.parse import urlparse
+    d = json.loads(json.dumps(defn))
+    host = urlparse(url).hostname
+    if not host or not url.startswith("https://"):
+        raise ValueError("MCP server url must be https://")
+    srv = {"name": name, "type": "http", "url": url}
+    if header and secret:
+        srv["headers"] = {header: f"Bearer cere:{secret}" if header.lower() == "authorization" else f"cere:{secret}"}
+    if tools:
+        srv["tools"] = list(tools)
+    d["mcp_servers"] = [s for s in d.get("mcp_servers") or [] if s.get("name") != name] + [srv]
+    allow = (d.setdefault("egress", {})).setdefault("allow", [])
+    rule = next((r for r in allow if r.get("host") == host), None)
+    if rule is None:
+        rule = {"host": host, "methods": ["GET", "POST", "DELETE"]}
+        allow.append(rule)
+    if header and secret and secret not in (rule.get("placeholders") or []):
+        rule.setdefault("placeholders", []).append(secret)
+    return d
+
+
+DDC_GATEWAY_HINT = "inference-gateway."  # the DDC inference gateway takes the cere login token as the model key
+
+
+def login_model_secret(cere, defn, token):
+    """Run-only model key from the current login, when the model is on the DDC inference gateway.
+    Keeps runs working after the stored copy (e.g. ddc-inference) goes stale. None if not applicable."""
+    from urllib.parse import urlparse
+    m = defn.get("model") or {}
+    host = urlparse(m.get("base_url", "")).hostname or ""
+    if not (m.get("credential") and token and DDC_GATEWAY_HINT in host):
+        return None
+    return cere.Secret.bearer(m["credential"], token, hosts=[host])

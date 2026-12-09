@@ -1,0 +1,18 @@
+{
+  "schema": "cere.agent/v1",
+  "name": "hello",
+  "description": "Starter agent: answers in plain text, no tools. Use it to check that sign-in, model and sandbox work.",
+  "harness": "claude-code",
+  "image": "cerebellumnetwork/ddc-agent-runner:0.1.12",
+  "system_prompt": "You are a friendly assistant running in a Cere sandbox. Answer the task briefly in plain text. You have no tools, so say so if the task needs one.",
+  "model": {
+    "base_url": "https://inference-gateway.compute.dev.ddcdragon.com/anthropic",
+    "model": "gemma4_31b",
+    "credential": "ddc-inference"
+  },
+  "tools": [],
+  "policy": "read-only",
+  "max_turns": 3,
+  "resources": {"cpu": 1, "memory": 1024},
+  "timeout_s": 300
+}

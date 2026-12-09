@@ -1,0 +1,7 @@
+# cere SDK + CLI, PyPI project "cere" (author "Cere Network"), uploaded 2026-12-01.
+# Docs (docs.compute.dev.ddcdragon.com/get-started/install) say `pip install cere`; reference lists 0.1.17.
+# Hashes from https://pypi.org/pypi/cere/0.1.18/json; re-check with scripts/verify-cere.sh.
+cere==0.1.18 \
+    --hash=sha256:4e4854d63f8d7b8df9858940ee493ebbb11eabf450c6bbc2cd168181eed978d9 \
+    --hash=sha256:4943de0cd047d0f010438405b4743d6475d6ebb7849c08d8232d3d8a4c647bc9 \
+    --hash=sha256:a67ad8107df86f51936a18b99627c7681348eae76c8daf190a23ba26ffb74be1

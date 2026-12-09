@@ -1,0 +1,25 @@
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout v4.2.2, pinned by commit (gh api repos/actions/checkout/git/ref/tags/v4.2.2)
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Provenance of the pinned cere wheels
+        run: scripts/verify-cere.sh
+      - name: Install (hash-pinned)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --only-binary=:all: -r requirements.txt
+      - name: Unit tests
+        run: .venv/bin/python -m unittest discover -s tests -v
+      - name: cere-iter selftest
+        run: .venv/bin/python cli/cere-iter.py --selftest
+      - name: Compile
+        run: .venv/bin/python -m py_compile app.py cerekit.py cli/cere-iter.py
+      - name: Docker build
+        run: docker build -t agent-console .
