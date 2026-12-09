@@ -151,6 +151,28 @@
   .console .sys { color: var(--focus); } .console .log { color: var(--faint); }
   .console .call { color: #c49bff; } .console .res { color: var(--muted); }
   .console .err { color: var(--bad); } .console .done { color: var(--ok); }
+  /* answer: Fancy (rendered) or Raw */
+  .ans { display: block; margin: 10px 0; border-left: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 6%, transparent); }
+  .ans .ansbar { display: flex; justify-content: flex-end; gap: 2px; padding: 6px 8px 0; font-family: var(--sans); }
+  .ans .ansbar button { border: 1px solid transparent; background: none; color: var(--muted); font-size: 12px; padding: 2px 8px; border-radius: 5px; cursor: pointer; }
+  .ans .ansbar button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--raised); }
+  .ans .raw { margin: 0; padding: 4px 14px 12px; white-space: pre-wrap; font: 12.5px/1.6 var(--mono); color: var(--ink); }
+  .ans .fancy { padding: 4px 16px 14px; white-space: normal; font: 14px/1.6 var(--sans); color: var(--ink); }
+  .fancy h1, .fancy h2, .fancy h3, .fancy h4 { margin: 14px 0 6px; line-height: 1.3; } .fancy h1 { font-size: 18px; } .fancy h2 { font-size: 16px; } .fancy h3, .fancy h4 { font-size: 14px; }
+  .fancy p { margin: 6px 0; } .fancy ul, .fancy ol { margin: 6px 0; padding-left: 22px; }
+  .fancy code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 5px; border-radius: 4px; }
+  .fancy pre { background: var(--raised); padding: 10px 12px; border-radius: 6px; overflow-x: auto; white-space: pre; } .fancy pre code { background: none; padding: 0; }
+  .fancy table { border-collapse: collapse; margin: 8px 0; font-size: 13px; } .fancy th, .fancy td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+  .fancy blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
+  .jcards { display: flex; flex-direction: column; gap: 10px; }
+  .jcard { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+  .jcard > .jt { font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .jkv { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 4px 12px; font-size: 13.5px; }
+  .jkv > dt { color: var(--muted); } .jkv > dd { margin: 0; min-width: 0; word-break: break-word; }
+  .jnum { font-variant-numeric: tabular-nums; font-weight: 600; } .jnull { color: var(--faint); }
+  .jchips { display: flex; flex-wrap: wrap; gap: 4px; } .jchips span { font: 12px var(--mono); padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; }
+  .jrows { width: 100%; border-collapse: collapse; font-size: 13px; } .jrows th, .jrows td { border-bottom: 1px solid var(--line-soft); padding: 5px 8px; text-align: left; vertical-align: top; }
+  .jrows th { color: var(--muted); font-weight: 500; }
   .console .answer { display: block; margin: 10px 0; padding: 10px 14px; border-left: 2px solid var(--ok);
     background: color-mix(in srgb, var(--ok) 6%, transparent); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
   .fix { display: block; margin: 12px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
@@ -841,6 +863,107 @@ function emptyState() {
   $("out").className = "out";
   $("out").innerHTML = `<div class="empty"><h2>Nothing run yet</h2>Pick an agent, write a task and choose Run agent. Its events stream here as they happen.</div>`;
 }
+/* ---------- answer view: Fancy renders JSON as cards and Markdown as text; Raw shows it as returned ---------- */
+function parseJsonAnswer(text) {
+  const t = text.trim();
+  for (const cand of [t, t.replace(/^```(?:json)?\s*|\s*```$/g, ""), t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)]) {
+    if (!cand || !/^[{[]/.test(cand)) continue;
+    try { return { ok: true, value: JSON.parse(cand) }; } catch {}
+  }
+  return { ok: false };
+}
+const TITLE_KEYS = ["title", "name", "leadKey", "key", "id", "label"];
+const humanKey = k => k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, c => c.toUpperCase());
+const isScalar = v => v === null || typeof v !== "object";
+function jsonView(v, depth = 0) {
+  if (v === null || v === undefined) return `<span class="jnull">none</span>`;
+  if (typeof v === "number") return `<span class="jnum">${esc(v)}</span>`;
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "string") return v.length > 160 || v.includes("\n") ? `<div>${md(v)}</div>` : esc(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return `<span class="jnull">none</span>`;
+    if (v.every(x => isScalar(x) && String(x).length < 40)) return `<div class="jchips">${v.map(x => `<span>${esc(x)}</span>`).join("")}</div>`;
+    const objs = v.every(x => x && typeof x === "object" && !Array.isArray(x));
+    // small flat objects -> one table; bigger ones -> cards
+    if (objs) {
+      const keys = [...new Set(v.flatMap(Object.keys))];
+      const flat = v.every(o => Object.values(o).every(x => isScalar(x) || (Array.isArray(x) && x.every(isScalar))));
+      if (flat && keys.length <= 6) {
+        return `<table class="jrows"><tr>${keys.map(k => `<th>${esc(humanKey(k))}</th>`).join("")}</tr>${v.map(o =>
+          `<tr>${keys.map(k => `<td>${jsonView(o[k], depth + 1)}</td>`).join("")}</tr>`).join("")}</table>`;
+      }
+      return `<div class="jcards">${v.map(o => jsonCard(o, depth + 1)).join("")}</div>`;
+    }
+    return `<ol>${v.map(x => `<li>${jsonView(x, depth + 1)}</li>`).join("")}</ol>`;
+  }
+  return depth === 0 ? jsonCard(v, depth, true) : jsonKv(v, depth);
+}
+function jsonKv(o, depth, skip) {
+  const rows = Object.entries(o).filter(([k]) => k !== skip);
+  return `<dl class="jkv">${rows.map(([k, x]) => `<dt>${esc(humanKey(k))}</dt><dd>${jsonView(x, depth + 1)}</dd>`).join("")}</dl>`;
+}
+function jsonCard(o, depth, bare) {
+  const keys = Object.keys(o);
+  // a top-level object with one key holding the real list: show the list itself
+  if (bare && keys.length === 1 && typeof o[keys[0]] === "object") return `<h3>${esc(humanKey(keys[0]))}</h3>${jsonView(o[keys[0]], depth + 1)}`;
+  const tk = TITLE_KEYS.find(k => typeof o[k] === "string" || typeof o[k] === "number");
+  const title = tk ? `<div class="jt">${esc(o[tk])}</div>` : "";
+  return bare && !tk ? jsonKv(o, depth) : `<div class="jcard">${title}${jsonKv(o, depth, tk)}</div>`;
+}
+/* small, safe Markdown: everything is escaped first, then a fixed set of patterns is turned into tags */
+function mdInline(t) {
+  return esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function md(src) {
+  const lines = src.replace(/\r/g, "").split("\n"); let out = "", i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out += `<pre><code>${esc(buf.join("\n"))}</code></pre>`; continue; }
+    let m;
+    if ((m = l.match(/^(#{1,4})\s+(.*)/))) { out += `<h${m[1].length}>${mdInline(m[2])}</h${m[1].length}>`; i++; continue; }
+    if (/^\|.*\|\s*$/.test(l) && /^\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) {
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      let h = `<table><tr>${cells(l).map(c => `<th>${mdInline(c)}</th>`).join("")}</tr>`; i += 2;
+      while (i < lines.length && /^\|/.test(lines[i])) h += `<tr>${cells(lines[i++]).map(c => `<td>${mdInline(c)}</td>`).join("")}</tr>`;
+      out += h + "</table>"; continue;
+    }
+    if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+      const ordered = /^\s*\d+\./.test(l), items = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ""));
+      out += `<${ordered ? "ol" : "ul"}>${items.map(x => `<li>${mdInline(x)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`; continue;
+    }
+    if (/^>\s?/.test(l)) { const buf = []; while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, "")); out += `<blockquote>${mdInline(buf.join(" "))}</blockquote>`; continue; }
+    if (!l.trim()) { i++; continue; }
+    const buf = []; while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*([-*]|\d+\.)\s|>|\|)/.test(lines[i])) buf.push(lines[i++]);
+    if (!buf.length) buf.push(lines[i++]);
+    out += `<p>${buf.map(mdInline).join("<br>")}</p>`;
+  }
+  return out;
+}
+function answerBlock(col, text, failed) {
+  if (failed) return line(col, "res", text);
+  const con = $(col).querySelector(".console");
+  const j = parseJsonAnswer(text);
+  const box = document.createElement("div"); box.className = "ans";
+  box.innerHTML = `<div class="ansbar" role="group" aria-label="Output view"><button data-v="fancy">Fancy</button><button data-v="raw">Raw</button></div>
+    <div class="fancy"></div><pre class="raw"></pre>`;
+  box.querySelector(".fancy").innerHTML = j.ok ? jsonView(j.value) : md(text);
+  box.querySelector(".raw").textContent = j.ok ? JSON.stringify(j.value, null, 2) : text;
+  const set = v => {
+    box.querySelectorAll(".ansbar button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+    box.querySelector(".fancy").hidden = v !== "fancy"; box.querySelector(".raw").hidden = v !== "raw";
+  };
+  box.querySelectorAll(".ansbar button").forEach(b => b.onclick = () => {
+    store.set("outputView", b.dataset.v);
+    document.querySelectorAll(".ans .ansbar").forEach(bar => bar._set?.(b.dataset.v));
+  });
+  box.querySelector(".ansbar")._set = set;
+  set(store.get("outputView") || "fancy");
+  const stick = con.scrollTop + con.clientHeight >= con.scrollHeight - 40;
+  con.appendChild(box); if (stick) con.scrollTop = con.scrollHeight;
+}
 function line(col, cls, text) {
   const con = $(col).querySelector(".console");
   const s = document.createElement("span"); s.className = cls; s.textContent = text + (cls === "answer" ? "" : "\n");
@@ -906,7 +1029,7 @@ async function showStored(col, sandboxId, tag) {
     if (o.input) line(col, "sys", "Task: " + o.input);
     const failed = !!(result?.error || o.state === "failed");
     if (o.detail && o.detail !== result?.error) line(col, "err", o.detail);
-    if (o.output && !(failed && o.output.startsWith("(no output)"))) line(col, failed ? "res" : "answer", o.output);
+    if (o.output && !(failed && o.output.startsWith("(no output)"))) answerBlock(col, o.output, failed);
     else if (o.output_error) line(col, "err", "No output saved (files are kept for 24 hours after a run).");
     if (result?.error) line(col, "err", result.error);
     fixit(col, [result?.error, o.detail].filter(Boolean).join(" "), sandboxId);
@@ -992,7 +1115,7 @@ function renderEvent(col, ev) {
     case "tool_call": return line(col, "call", "› " + f.tool + " " + short(f.input, 400));
     case "tool_result": return line(col, "res", "‹ " + short(f.output ?? f.result ?? f, 400));
     case "denied": return line(col, "err", `Blocked ${f.tool}: ${f.reason || ""}`);
-    case "output": return line(col, "answer", f.output ?? "");
+    case "output": return answerBlock(col, f.output ?? "");
     case "done": if (f.error) { line(col, "err", f.error); fixit(col, f.error, $(col)._info?.sandbox_id); } return;
     case "error": line(col, "err", f.msg); return fixit(col, f.msg, null);
     case "end": return line(col, f.state === "succeeded" ? "done" : "err", f.state === "succeeded" ? "Run finished" : "Run failed");
