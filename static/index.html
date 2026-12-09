@@ -169,6 +169,26 @@
   .card:last-child { border-bottom: 0; }
   .signin-code { font: 600 20px var(--mono); letter-spacing: .08em; }
 
+  /* first-run */
+  dialog.welcome { width: min(520px, calc(100vw - 32px)); }
+  .welcome .wbox { padding: 20px 22px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .steps { display: flex; gap: 6px; font-size: 12.5px; color: var(--faint); counter-reset: st; }
+  .steps span { flex: 1; padding-top: 6px; border-top: 2px solid var(--line); }
+  .steps span[aria-current="step"] { color: var(--ink); border-top-color: var(--signal); }
+  .steps span.done { color: var(--muted); border-top-color: var(--ok); }
+  .wstep { display: flex; flex-direction: column; gap: 10px; }
+  .wstep[hidden] { display: none; }
+  .wstep h2 { margin: 0; font-size: 17px; font-weight: 600; }
+  .wstep > p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .choices { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+  .choice { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: left; padding: 9px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--bg); cursor: pointer; }
+  .choice:hover { border-color: var(--muted); }
+  .choice[aria-checked="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--bg)); }
+  .choice .n { font-weight: 500; } .choice .s { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  .result { font-size: 13.5px; } .result.ok { color: var(--ok); } .result.bad { color: var(--bad); }
+  .wfoot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+
   @media (max-width: 860px) {
     .shell { height: auto; } .main { grid-template-columns: 1fr; }
     .side { border-right: 0; border-bottom: 1px solid var(--line-soft); }
@@ -281,10 +301,10 @@
       <!-- ACCOUNT -->
       <div class="pane" id="pane-account" hidden>
         <section class="card">
-          <div class="row"><h3 class="grow">Profile</h3><button class="btn small" id="newProfile">New profile</button></div>
+          <div class="row"><h3 class="grow">Profile</h3><button class="btn small" id="reopenWelcome" title="Sign in, pick a model and an agent, step by step">Getting started</button><button class="btn small" id="newProfile">New profile</button></div>
           <select id="profile"></select>
           <dl class="kv" id="whoami"></dl>
-          <div class="hint">Each profile keeps its own login, so you can switch between accounts. “default” is the login your terminal’s <span class="code">cere</span> uses.</div>
+          <div class="hint">Each profile keeps its own login, so you can switch between accounts. “default” is the login in <span class="code">~/.agent-console/cere</span>, or your terminal’s <span class="code">cere</span> login if you started with <span class="code">CERE_CONFIG_DIR</span>.</div>
         </section>
         <section class="card">
           <h3>Sign in</h3>
@@ -328,6 +348,62 @@
     <p class="hint bad" id="askErr" hidden></p>
     <div class="acts"><button class="btn" value="cancel" id="askCancel">Cancel</button><button class="btn primary" value="ok" id="askOk"></button></div>
   </form>
+</dialog>
+
+<dialog class="ask welcome" id="welcome" aria-labelledby="wTitle1">
+  <div class="wbox">
+    <div class="steps" aria-label="Steps"><span data-s="1">1. Sign in</span><span data-s="2">2. Pick a model</span><span data-s="3">3. Pick an agent</span></div>
+
+    <section class="wstep" data-step="1">
+      <h2 id="wTitle1">Sign in to Cere</h2>
+      <p>Agents run in sandboxes on your Cere account, and call the model with your login.</p>
+      <div id="wSignedIn" class="result ok" hidden></div>
+      <div id="wSignForm" class="wstep">
+        <div class="row"><select id="wDays" style="width:auto"><option value="1">For 1 day</option><option value="7" selected>For 7 days</option><option value="30">For 30 days</option></select>
+          <button class="btn primary" id="wSignIn">Sign in with wallet</button></div>
+        <div id="wSignFlow" class="subform" hidden>
+          <div>1. Open the sign-in page and check it shows this code:</div>
+          <div class="row"><span class="signin-code" id="wSignCode"></span><a class="btn small" id="wSignLink" target="_blank" rel="noopener">Open sign-in page</a></div>
+          <div>2. Approve with your wallet, then paste the code the page shows:</div>
+          <div class="row"><input type="password" id="wSignPaste" class="grow" autocomplete="off" placeholder="Code from the page"><button class="btn" id="wSignFinish">Finish sign-in</button></div>
+        </div>
+        <details><summary class="hint" style="cursor:pointer">Use an access token instead</summary>
+          <div class="row" style="margin-top:8px"><input type="password" id="wToken" class="grow" autocomplete="off" placeholder="Access token from Developer Console"><button class="btn" id="wUseToken">Sign in</button></div></details>
+      </div>
+    </section>
+
+    <section class="wstep" data-step="2" hidden>
+      <h2>Pick a model</h2>
+      <p>Chat models the inference gateway lists for your login. Picking one sends it a tiny test message.</p>
+      <div class="choices" id="wModels" role="radiogroup" aria-label="Model"></div>
+      <div class="result" id="wModelResult" aria-live="polite"></div>
+    </section>
+
+    <section class="wstep" data-step="3" hidden>
+      <h2>Pick an agent</h2>
+      <p>You can change it later from the Run tab.</p>
+      <div class="choices" role="radiogroup" aria-label="Agent">
+        <button class="choice" role="radio" aria-checked="false" data-agent="starter"><span class="n">Starter agent: hello</span><span class="tag">no tools</span><span class="s">Answers in plain text. The quickest check that sign-in, model and sandbox work.</span></button>
+        <button class="choice" role="radio" aria-checked="false" data-agent="file"><span class="n">Open file…</span><span></span><span class="s">A cere.agent/v1 JSON definition from your computer.</span></button>
+        <button class="choice" role="radio" aria-checked="false" data-agent="bucket"><span class="n">Connect your bucket</span><span></span><span class="s">Lists the agents saved in your Cere bucket. Needs an S3 credential.</span></button>
+      </div>
+      <div class="subform" id="wS3" hidden>
+        <div class="hint">Create one in <a href="https://developer.compute.dev.ddcdragon.com/access-tokens?experimental=agents" target="_blank" rel="noopener">Developer Console › Access tokens</a> under “Agent definitions in your bucket”. It works for 24 hours.</div>
+        <div class="grid2"><input type="text" id="wS3Id" placeholder="Access key ID"><input type="text" id="wS3Bucket" placeholder="Bucket name"></div>
+        <input type="password" id="wS3Secret" autocomplete="off" placeholder="Secret access key">
+        <div class="row"><button class="btn small" id="wSaveS3">Save and list agents</button></div>
+        <select id="wBucketAgent" hidden></select>
+      </div>
+      <div class="result" id="wAgentResult" aria-live="polite"></div>
+    </section>
+
+    <div class="wfoot">
+      <button class="btn quiet" id="wSkip">Skip for now</button>
+      <div class="spacer"></div>
+      <button class="btn" id="wBack">Back</button>
+      <button class="btn primary" id="wNext">Next</button>
+    </div>
+  </div>
 </dialog>
 
 <script>
@@ -407,7 +483,7 @@ async function loadSecretList() {
   } catch (e) { $("secretList").textContent = e.message; }
 }
 async function afterLogin(msg) {
-  toast(msg); await loadAccount(); loadModels(); loadAgents(); loadSecretList();
+  toast(msg); const me = await loadAccount(); await Promise.all([loadModels(), loadAgents()]); loadSecretList(); return me;
 }
 $("acctChip").onclick = () => showTab("account");
 $("profile").onchange = async e => { await api("/api/account/switch", { name: e.target.value }); afterLogin("Switched to " + e.target.value); };
@@ -417,29 +493,39 @@ $("newProfile").onclick = async () => {
   if (!name) return;
   try { await api("/api/account/create", { name }); await loadAccount(); toast(`Created ${name}. Sign in to use it.`); } catch (e) { toast(e.message); }
 };
+/* sign-in and S3 forms appear twice (Account tab, first-run dialog); p = id prefix: "" or "w" */
+const pid = (p, id) => $(p ? p + id[0].toUpperCase() + id.slice(1) : id);
 let loginId = null;
-$("signIn").onclick = async () => {
-  $("signIn").disabled = true;
+async function walletStart(p) {
+  pid(p, "signIn").disabled = true;
   try {
-    const r = await api("/api/account/login/start", { days: +$("days").value });
-    loginId = r.login; $("signCode").textContent = r.code || "";
-    $("signLink").href = r.url; $("signFlow").hidden = false; $("signPaste").value = "";
+    const r = await api("/api/account/login/start", { days: +pid(p, "days").value });
+    loginId = r.login; pid(p, "signCode").textContent = r.code || "";
+    pid(p, "signLink").href = r.url; pid(p, "signFlow").hidden = false; pid(p, "signPaste").value = "";
     window.open(r.url, "_blank", "noopener");
   } catch (e) { toast(e.message); }
-  $("signIn").disabled = false;
-};
-$("signFinish").onclick = async () => {
-  if (!$("signPaste").value.trim()) return toast("Paste the code from the sign-in page first");
-  $("signFinish").disabled = true;
-  try { const r = await api("/api/account/login/finish", { login: loginId, code: $("signPaste").value });
-    $("signFlow").hidden = true; afterLogin("Signed in. Refresh the model key so agents can call the model."); }
-  catch (e) { toast(e.message); }
-  $("signFinish").disabled = false;
-};
-$("useToken").onclick = async () => {
-  try { await api("/api/account/token", { token: $("token").value }); $("token").value = ""; afterLogin("Signed in with the access token"); }
-  catch (e) { toast(e.message); }
-};
+  pid(p, "signIn").disabled = false;
+}
+async function walletFinish(p) {
+  if (!pid(p, "signPaste").value.trim()) { toast("Paste the code from the sign-in page first"); return false; }
+  pid(p, "signFinish").disabled = true;
+  try { await api("/api/account/login/finish", { login: loginId, code: pid(p, "signPaste").value });
+    pid(p, "signFlow").hidden = true; await afterLogin("Signed in"); return true; }
+  catch (e) { toast(e.message); return false; }
+  finally { pid(p, "signFinish").disabled = false; }
+}
+async function tokenSignIn(p) {
+  try { await api("/api/account/token", { token: pid(p, "token").value }); pid(p, "token").value = ""; await afterLogin("Signed in with the access token"); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+async function saveS3(p) {
+  try { await api("/api/account/s3", { access_key_id: pid(p, "s3Id").value, bucket: pid(p, "s3Bucket").value, secret: pid(p, "s3Secret").value });
+    pid(p, "s3Secret").value = ""; await afterLogin("S3 credential saved; bucket agents are listed now"); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+$("signIn").onclick = () => walletStart("");
+$("signFinish").onclick = () => walletFinish("");
+$("useToken").onclick = () => tokenSignIn("");
 $("signOut").onclick = async () => {
   if (!await ask({ title: "Sign out of this profile?", body: "Its saved login and S3 credential are removed. Agents can't run until you sign in again.", ok: "Sign out", danger: true })) return;
   try { await api("/api/account/logout", {}); afterLogin("Signed out"); } catch (e) { toast(e.message); }
@@ -449,11 +535,7 @@ $("modelKey").onclick = async () => {
   try { await api("/api/account/model-key", { name }); toast(`Model key ${name} refreshed from your login`); loadSecretList(); loadSecrets(); }
   catch (e) { toast(e.message); }
 };
-$("saveS3").onclick = async () => {
-  try { await api("/api/account/s3", { access_key_id: $("s3Id").value, bucket: $("s3Bucket").value, secret: $("s3Secret").value });
-    $("s3Secret").value = ""; afterLogin("S3 credential saved; bucket agents are listed now"); }
-  catch (e) { toast(e.message); }
-};
+$("saveS3").onclick = () => saveS3("");
 
 /* ---------------- tabs ---------------- */
 function showTab(t) {
@@ -488,11 +570,12 @@ async function onAgent() {
 }
 $("agent").onchange = onAgent;
 $("browse").onclick = () => $("browseFile").click();
+let onOpened = null;  // first-run hook: called with the opened agent's name
 $("browseFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f) return;
   try { const d = JSON.parse(await f.text()); const r = await api("/api/agents/import", { definition: d });
-    toast(`Opened ${r.name}`); loadAgents(r.name); }
+    toast(`Opened ${r.name}`); await loadAgents(r.name); onOpened?.(r.name); }
   catch (err) { toast(err.message.includes("JSON") ? `${f.name} is not valid JSON` : err.message); }
 };
 
@@ -959,13 +1042,130 @@ async function watchSandbox(id, tag) {
 $("run").onclick = run;
 $("input").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run(); });
 
+/* ---------------- first run: sign in, pick a model, pick an agent ---------------- */
+const SAMPLE_TASK = { hello: "Say hello, then tell me in two sentences what you can and can't do in this sandbox." };
+const GENERIC_TASK = "Introduce yourself: what can you do, and what do you need from me to get started?";
+const W = { step: 1, me: null, model: null, modelOk: false, agent: null, agentName: null };
+function wStep(n) {
+  W.step = n;
+  document.querySelectorAll("#welcome .wstep[data-step]").forEach(s => s.hidden = +s.dataset.step !== n);
+  document.querySelectorAll("#welcome .steps span").forEach(s => {
+    const k = +s.dataset.s; s.classList.toggle("done", k < n);
+    if (k === n) s.setAttribute("aria-current", "step"); else s.removeAttribute("aria-current");
+  });
+  $("wBack").hidden = n === 1;
+  $("wNext").textContent = n === 3 ? "Go to Run" : "Next";
+  if (n === 1) wRenderSignIn();
+  if (n === 2) wRenderModels();
+  wUpdateNext();
+}
+function wUpdateNext() {
+  $("wNext").disabled = W.step === 1 ? !W.me?.signed_in : W.step === 2 ? !W.model : !W.agentName;
+}
+function wRenderSignIn() {
+  const me = W.me;
+  $("wSignedIn").hidden = !me?.signed_in;
+  $("wSignedIn").textContent = me?.signed_in ? `Signed in to bucket ${me.bucket}${me.expires_at ? ` (${left(me.expires_at)})` : ""}.` : "";
+  $("wSignForm").hidden = !!me?.signed_in;
+}
+async function wSignedIn() { W.me = await loadAccount(); wRenderSignIn(); wUpdateNext(); }
+$("wSignIn").onclick = () => walletStart("w");
+$("wSignFinish").onclick = async () => { if (await walletFinish("w")) wSignedIn(); };
+$("wUseToken").onclick = async () => { if (await tokenSignIn("w")) wSignedIn(); };
+
+function wRenderModels() {
+  const list = chatModels();
+  if (!W.model) W.model = store.get("model") && list.includes(store.get("model")) ? store.get("model") : null;
+  $("wModels").innerHTML = list.length ? list.map(m => `<button class="choice" role="radio" aria-checked="${m === W.model}" data-model="${esc(m)}"><span class="n">${esc(m)}</span>${m === "gemma4_31b" ? '<span class="tag">starter default</span>' : "<span></span>"}</button>`).join("")
+    : `<div class="hint bad">The gateway listed no chat models for this login. Check the account, then reopen this from Account.</div>`;
+  $("wModels").querySelectorAll(".choice").forEach(b => b.onclick = () => wPickModel(b.dataset.model));
+}
+let wTestSeq = 0;
+async function wPickModel(m) {
+  W.model = m; W.modelOk = false; store.set("model", m);
+  $("wModels").querySelectorAll(".choice").forEach(b => b.setAttribute("aria-checked", b.dataset.model === m));
+  wUpdateNext();
+  const seq = ++wTestSeq;
+  $("wModelResult").className = "result"; $("wModelResult").textContent = `Sending ${m} a test message…`;
+  try {
+    const r = await api("/api/models/test", { model: m });
+    if (seq !== wTestSeq) return;
+    W.modelOk = r.ok;
+    $("wModelResult").className = "result " + (r.ok ? "ok" : "bad");
+    $("wModelResult").textContent = r.ok ? `${m} answered “${r.reply || "(empty)"}” in ${(r.ms / 1000).toFixed(1)} s.`
+      : `${m} didn't answer: ${r.error}. Pick another model.`;
+  } catch (e) { if (seq === wTestSeq) { $("wModelResult").className = "result bad"; $("wModelResult").textContent = e.message; } }
+}
+
+function wPickAgent(kind) {
+  W.agent = kind; W.agentName = null;
+  document.querySelectorAll("#welcome [data-agent]").forEach(b => b.setAttribute("aria-checked", b.dataset.agent === kind));
+  $("wS3").hidden = kind !== "bucket"; $("wAgentResult").textContent = ""; $("wAgentResult").className = "result";
+  if (kind === "starter") { W.agentName = "hello"; $("wAgentResult").textContent = "hello is ready to run."; }
+  if (kind === "file") { onOpened = name => { W.agentName = name; $("wAgentResult").className = "result ok"; $("wAgentResult").textContent = `Opened ${name}.`; wUpdateNext(); }; $("browseFile").click(); }
+  if (kind === "bucket") wListBucket();
+  wUpdateNext();
+}
+document.querySelectorAll("#welcome [data-agent]").forEach(b => b.onclick = () => wPickAgent(b.dataset.agent));
+async function wListBucket() {
+  const sel = $("wBucketAgent");
+  try {
+    const { agents, bucket_error } = await api("/api/agents");
+    const inBucket = agents.filter(a => a.source.startsWith("bucket")).map(a => a.name);
+    if (bucket_error || !inBucket.length) {
+      sel.hidden = true;
+      if (!bucket_error) { $("wAgentResult").textContent = "Your bucket has no saved agents yet."; }
+      return;
+    }
+    sel.innerHTML = inBucket.map(n => `<option>${esc(n)}</option>`).join(""); sel.hidden = false;
+    W.agentName = sel.value; $("wAgentResult").className = "result ok";
+    $("wAgentResult").textContent = `${inBucket.length} agent${inBucket.length > 1 ? "s" : ""} in your bucket.`;
+    wUpdateNext();
+  } catch (e) { $("wAgentResult").className = "result bad"; $("wAgentResult").textContent = e.message; }
+}
+$("wBucketAgent").onchange = e => { W.agentName = e.target.value; wUpdateNext(); };
+$("wSaveS3").onclick = async () => { if (await saveS3("w")) wListBucket(); };
+
+$("wBack").onclick = () => wStep(W.step - 1);
+$("wNext").onclick = async () => {
+  if (W.step < 3) return wStep(W.step + 1);
+  await wFinish();
+};
+async function wFinish() {
+  onOpened = null; $("welcome").close();
+  store.set("firstRunDone", "1");
+  showTab("run");
+  await loadAgents(W.agentName);
+  // the chosen model applies as a change for this run when the agent uses the inference gateway
+  if (def && W.model && /inference-gateway\./.test(def.model?.base_url || "") && def.model.model !== W.model) {
+    def.model = { ...def.model, model: W.model }; render();
+  }
+  if (!$("input").value.trim()) $("input").value = SAMPLE_TASK[W.agentName] || GENERIC_TASK;
+  $("input").focus();
+  toast("Ready: press Run agent");
+}
+$("wSkip").onclick = () => { onOpened = null; store.set("firstRunDone", "1"); $("welcome").close(); };
+$("welcome").addEventListener("cancel", () => { onOpened = null; store.set("firstRunDone", "1"); });
+async function openWelcome() {
+  W.me = await loadAccount();
+  if (W.me?.signed_in && !models.length) await loadModels();
+  W.agent = W.agentName = null; W.modelOk = false;
+  document.querySelectorAll("#welcome [data-agent]").forEach(b => b.setAttribute("aria-checked", "false"));
+  $("wS3").hidden = true; $("wAgentResult").textContent = ""; $("wModelResult").textContent = "";
+  $("wSignFlow").hidden = true;
+  wStep(W.me?.signed_in ? 2 : 1);
+  if (!$("welcome").open) $("welcome").showModal();
+}
+$("reopenWelcome").onclick = () => openWelcome();
+
 /* ---------------- boot ---------------- */
 emptyState();
 (async () => {
   try { allTools = (await api("/api/tools")).tools; } catch {}
-  await loadAccount();
+  const me = await loadAccount();
   loadModels();
   await loadAgents();
+  if (me && !me.signed_in && store.get("firstRunDone") !== "1") openWelcome();
   setInterval(loadAccount, 60000);
 })();
 </script>

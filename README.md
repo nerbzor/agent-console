@@ -16,7 +16,9 @@ git clone <this repo> && cd agent-console
 ./run.sh            # builds the image and serves http://localhost:8080
 ```
 
-Open http://localhost:8080 and sign in. The bundled `hello` agent (model `gemma4_31b`, no tools) is ready to run.
+Open http://localhost:8080. With no login yet, a short getting-started guide opens: sign in (wallet or access token),
+pick a model (it sends the model a tiny test message), and pick an agent: the bundled `hello` starter (`gemma4_31b`,
+no tools), a JSON file, or the agents in your bucket. Skip it any time; reopen it from Account › Getting started.
 
 Options:
 

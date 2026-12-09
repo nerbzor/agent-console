@@ -367,6 +367,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/runs/stop": lambda: stop_run(b["sandbox_id"]),
             "/api/agent-secrets": lambda: agent_secrets(b["definition"], b.get("agent")),
             "/api/agents/import": lambda: import_agent(b["definition"]),
+            "/api/models/test": lambda: cerekit.test_model(cere.default_client().token, b["model"]),
             "/api/mcp/add": lambda: {"definition": cerekit.add_mcp_server(
                 b["definition"], b["name"], b["url"], b.get("header") or None, b.get("secret") or None,
                 b.get("tools") or None)},

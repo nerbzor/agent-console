@@ -60,10 +60,18 @@ def apply_overrides(defn, tools=None, model=None, skills=None):
     return d, files
 
 
-def list_models(token, base_url="https://inference-gateway.compute.dev.ddcdragon.com/anthropic"):
-    """Models the login can call: [{"id", "alias"}]. alias is what a definition's model.model takes."""
-    req = urllib.request.Request(base_url.rstrip("/") + "/v1/models",
-                                 headers={"Authorization": f"Bearer {token}", "x-api-key": token})
+GATEWAY = "https://inference-gateway.compute.dev.ddcdragon.com/anthropic"  # DDC inference gateway (Anthropic API)
+
+
+def _gateway_headers(token):
+    return {"Authorization": f"Bearer {token}", "x-api-key": token, "anthropic-version": "2023-06-01",
+            "content-type": "application/json"}
+
+
+def list_models(token, base_url=GATEWAY):
+    """Models the gateway lists: [{"id", "alias"}]. alias is what a definition's model.model takes.
+    Listed is not served: use test_model to check one answers."""
+    req = urllib.request.Request(base_url.rstrip("/") + "/v1/models", headers=_gateway_headers(token))
     with urllib.request.urlopen(req, timeout=20) as r:
         data = json.load(r).get("data", [])
     out = []
@@ -72,6 +80,31 @@ def list_models(token, base_url="https://inference-gateway.compute.dev.ddcdragon
         parts = mid.split("/")
         out.append({"id": mid, "alias": parts[1] if len(parts) == 3 else mid})
     return out
+
+
+def test_model(token, model, base_url=GATEWAY, timeout=60):
+    """One tiny call (max 8 output tokens) to check the gateway serves the model for this login.
+    Returns {"ok", "ms", "reply"} or {"ok": False, "ms", "error"}; never raises for HTTP/network errors."""
+    import time
+    import urllib.error
+    body = json.dumps({"model": model, "max_tokens": 8,
+                       "messages": [{"role": "user", "content": "Reply with the word ok."}]}).encode()
+    req = urllib.request.Request(base_url.rstrip("/") + "/v1/messages", data=body, headers=_gateway_headers(token))
+    t = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            d = json.load(r)
+        reply = "".join(c.get("text", "") for c in d.get("content") or [] if c.get("type") == "text").strip()
+        return {"ok": True, "ms": int((time.time() - t) * 1000), "reply": reply}
+    except urllib.error.HTTPError as e:
+        detail = e.read()[:300].decode("utf-8", "replace")
+        try:
+            detail = json.loads(detail).get("error", {}).get("message") or detail
+        except Exception:
+            pass
+        return {"ok": False, "ms": int((time.time() - t) * 1000), "error": f"HTTP {e.code}: {detail}"}
+    except Exception as e:
+        return {"ok": False, "ms": int((time.time() - t) * 1000), "error": f"{type(e).__name__}: {e}"}
 
 
 def secret_targets(defn):
