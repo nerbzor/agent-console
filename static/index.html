@@ -192,6 +192,16 @@
   .card:last-child { border-bottom: 0; }
   .signin-code { font: 600 20px var(--mono); letter-spacing: .08em; }
 
+  /* version editor */
+  dialog.verdlg { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+  .verdlg .vbox { padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 50px); }
+  .verdlg h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .verdlg .vpanel { overflow-y: auto; min-height: 0; flex: 1; }
+  .verdlg .vpanel[hidden] { display: none; }
+  .verdlg #defJson { min-height: 50vh; }
+  .vtabs { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .vtabs button { border: 0; background: none; color: var(--muted); padding: 5px 14px; cursor: pointer; font-size: 13px; }
+  .vtabs button[aria-selected="true"] { background: var(--raised); color: var(--ink); }
   /* first-run */
   dialog.welcome { width: min(520px, calc(100vw - 32px)); }
   .welcome .wbox { padding: 20px 22px 16px; display: flex; flex-direction: column; gap: 14px; }
@@ -248,6 +258,23 @@
         </div>
 
         <div>
+          <label class="label" for="version">Version</label>
+          <div class="row">
+            <select id="version" class="grow"></select>
+            <button class="btn" id="verNew" title="Save a copy of this version as a new one">New</button>
+            <button class="btn" id="verEdit" title="Change this version">Edit</button>
+            <button class="btn quiet" id="verDel" title="Delete this version from the bucket">Delete</button>
+          </div>
+          <div class="hint" id="versionHint" style="margin-top:6px"></div>
+        </div>
+
+        <div>
+          <label class="label" for="runModel">Model</label>
+          <select id="runModel"></select>
+          <div class="hint" id="runModelHint" style="margin-top:6px"></div>
+        </div>
+
+        <div>
           <div class="row" style="justify-content: space-between; margin-bottom: 6px">
             <label class="label" for="input" style="margin:0">Task</label>
             <button class="btn quiet small" id="taskFileBtn" title="Fill the task from a text or JSON file">Load file…</button>
@@ -258,62 +285,6 @@
           <div class="row" style="margin-top:10px; justify-content: space-between">
             <button class="btn primary" id="run">Run agent</button>
             <label class="check" title="Show this run next to the selected (or latest) run"><input type="checkbox" id="compare"> Compare with previous run</label>
-          </div>
-        </div>
-
-        <div>
-          <div class="row" style="justify-content: space-between; margin-bottom: 6px">
-            <span class="label" style="margin:0">Setup for this run</span>
-            <button class="btn quiet small" id="resetDef">Reset to saved</button>
-          </div>
-          <div class="setup" id="setup">
-            <details id="d-model"><summary><b>Model</b><span class="sum" id="s-model"></span></summary>
-              <div class="body"><select id="model"></select>
-                <div class="hint">Models your login can call on the inference gateway.</div></div></details>
-            <details id="d-tools"><summary><b>Tools</b><span class="sum" id="s-tools"></span></summary>
-              <div class="body"><div class="chips" id="tools"></div>
-                <div class="hint" id="toolsHint"></div></div></details>
-            <details id="d-mcp"><summary><b>MCP servers</b><span class="sum" id="s-mcp"></span></summary>
-              <div class="body"><div id="mcpList"></div>
-                <div class="subform">
-                  <div class="grid2"><input type="text" id="mcpName" placeholder="Name, e.g. notion"><input type="text" id="mcpUrl" placeholder="https://…/mcp"></div>
-                  <div class="grid2"><input type="text" id="mcpHeader" placeholder="Key header (optional)"><input type="text" id="mcpSecret" placeholder="Secret name, e.g. notion-mcp"></div>
-                  <input type="text" id="mcpTools" placeholder="Only these tools (comma-separated, optional)">
-                  <div class="row"><button class="btn small" id="mcpAdd">Add server</button><span class="hint" id="mcpErr"></span></div>
-                </div>
-                <div class="hint">Adding a server also allows its host. Its key never enters the sandbox: set the secret below.</div></div></details>
-            <details id="d-skills"><summary><b>Skills</b><span class="sum" id="s-skills"></span></summary>
-              <div class="body"><div class="drop" id="drop" tabindex="0">Drop SKILL.md files here, or click to choose</div>
-                <input type="file" id="skillFile" accept=".md,text/markdown,text/plain" multiple hidden>
-                <div id="skills"></div>
-                <div class="hint">Copied into the sandbox; the agent is told where they are.</div></div></details>
-            <details id="d-secrets"><summary><b>Secrets</b><span class="sum" id="s-secrets"></span></summary>
-              <div class="body"><div id="secrets"></div></div></details>
-            <details id="d-net"><summary><b>Network</b><span class="sum" id="s-net"></span></summary>
-              <div class="body"><div id="netList"></div>
-                <div class="subform">
-                  <div class="grid2"><input type="text" id="netHost" placeholder="api.example.com or *.example.com"><input type="text" id="netPath" placeholder="Path prefix (optional), /v1/"></div>
-                  <div class="chips" id="netMethods"><label class="chip"><input type="checkbox" value="GET" checked>GET</label><label class="chip"><input type="checkbox" value="POST">POST</label><label class="chip"><input type="checkbox" value="PUT">PUT</label><label class="chip"><input type="checkbox" value="PATCH">PATCH</label><label class="chip"><input type="checkbox" value="DELETE">DELETE</label><label class="chip"><input type="checkbox" value="HEAD">HEAD</label><label class="chip"><input type="checkbox" value="*">Any</label></div>
-                  <div class="row"><button class="btn small" id="netAdd">Allow host</button><span class="hint" id="netErr"></span></div>
-                </div>
-                <div class="hint">The sandbox can only reach hosts listed here, plus the model's. Everything else is refused.</div></div></details>
-            <details id="d-machine"><summary><b>Machine</b><span class="sum" id="s-machine"></span></summary>
-              <div class="body"><div class="presets" id="presets" role="radiogroup" aria-label="Machine size"></div>
-                <div class="hint" id="machineHint"></div></div></details>
-            <details id="d-limits"><summary><b>Limits</b><span class="sum" id="s-limits"></span></summary>
-              <div class="body">
-                <div class="grid2">
-                  <label><span class="hint">Max turns</span><input type="number" min="1" id="maxTurns"></label>
-                  <label><span class="hint">Timeout (seconds)</span><input type="number" min="0" id="timeout"></label>
-                </div>
-                <label><span class="hint">File access</span>
-                  <select id="policy"><option value="read-only">Read-only outside /workspace</option><option value="read-write">Read and write</option></select></label>
-              </div></details>
-            <details id="d-prompt"><summary><b>Instructions</b><span class="sum" id="s-prompt"></span></summary>
-              <div class="body"><textarea id="sysPrompt" rows="6"></textarea></div></details>
-            <details id="d-json"><summary><b>Definition</b><span class="sum">Edit everything as JSON</span></summary>
-              <div class="body"><textarea id="defJson" class="code" rows="16" spellcheck="false"></textarea>
-                <div class="row"><button class="btn small" id="applyJson">Apply JSON</button><button class="btn small" id="saveAgent" title="Save as an imported agent">Save as agent</button><span class="hint" id="jsonErr"></span></div></div></details>
           </div>
         </div>
 
@@ -430,6 +401,72 @@
       <div class="spacer"></div>
       <button class="btn" id="wBack">Back</button>
       <button class="btn primary" id="wNext">Next</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="ask verdlg" id="verDlg" aria-labelledby="verTitle">
+  <div class="vbox">
+    <div class="row"><h2 id="verTitle" class="grow"></h2>
+      <div class="vtabs" role="tablist"><button role="tab" data-vt="ui" aria-selected="true">UI</button><button role="tab" data-vt="json" aria-selected="false">JSON</button></div></div>
+    <p class="hint" id="verSub"></p>
+    <div class="vpanel" data-vp="ui">
+<div class="setup" id="setup">
+            <details id="d-model"><summary><b>Model</b><span class="sum" id="s-model"></span></summary>
+              <div class="body"><select id="model"></select>
+                <div class="hint">Models your login can call on the inference gateway.</div></div></details>
+            <details id="d-tools"><summary><b>Tools</b><span class="sum" id="s-tools"></span></summary>
+              <div class="body"><div class="chips" id="tools"></div>
+                <div class="hint" id="toolsHint"></div></div></details>
+            <details id="d-mcp"><summary><b>MCP servers</b><span class="sum" id="s-mcp"></span></summary>
+              <div class="body"><div id="mcpList"></div>
+                <div class="subform">
+                  <div class="grid2"><input type="text" id="mcpName" placeholder="Name, e.g. notion"><input type="text" id="mcpUrl" placeholder="https://…/mcp"></div>
+                  <div class="grid2"><input type="text" id="mcpHeader" placeholder="Key header (optional)"><input type="text" id="mcpSecret" placeholder="Secret name, e.g. notion-mcp"></div>
+                  <input type="text" id="mcpTools" placeholder="Only these tools (comma-separated, optional)">
+                  <div class="row"><button class="btn small" id="mcpAdd">Add server</button><span class="hint" id="mcpErr"></span></div>
+                </div>
+                <div class="hint">Adding a server also allows its host. Its key never enters the sandbox: set the secret below.</div></div></details>
+            <details id="d-skills"><summary><b>Skills</b><span class="sum" id="s-skills"></span></summary>
+              <div class="body"><div class="drop" id="drop" tabindex="0">Drop SKILL.md files here, or click to choose</div>
+                <input type="file" id="skillFile" accept=".md,text/markdown,text/plain" multiple hidden>
+                <div id="skills"></div>
+                <div class="hint">Copied into the sandbox; the agent is told where they are.</div></div></details>
+            <details id="d-secrets"><summary><b>Secrets</b><span class="sum" id="s-secrets"></span></summary>
+              <div class="body"><div id="secrets"></div></div></details>
+            <details id="d-net"><summary><b>Network</b><span class="sum" id="s-net"></span></summary>
+              <div class="body"><div id="netList"></div>
+                <div class="subform">
+                  <div class="grid2"><input type="text" id="netHost" placeholder="api.example.com or *.example.com"><input type="text" id="netPath" placeholder="Path prefix (optional), /v1/"></div>
+                  <div class="chips" id="netMethods"><label class="chip"><input type="checkbox" value="GET" checked>GET</label><label class="chip"><input type="checkbox" value="POST">POST</label><label class="chip"><input type="checkbox" value="PUT">PUT</label><label class="chip"><input type="checkbox" value="PATCH">PATCH</label><label class="chip"><input type="checkbox" value="DELETE">DELETE</label><label class="chip"><input type="checkbox" value="HEAD">HEAD</label><label class="chip"><input type="checkbox" value="*">Any</label></div>
+                  <div class="row"><button class="btn small" id="netAdd">Allow host</button><span class="hint" id="netErr"></span></div>
+                </div>
+                <div class="hint">The sandbox can only reach hosts listed here, plus the model's. Everything else is refused.</div></div></details>
+            <details id="d-machine"><summary><b>Machine</b><span class="sum" id="s-machine"></span></summary>
+              <div class="body"><div class="presets" id="presets" role="radiogroup" aria-label="Machine size"></div>
+                <div class="hint" id="machineHint"></div></div></details>
+            <details id="d-limits"><summary><b>Limits</b><span class="sum" id="s-limits"></span></summary>
+              <div class="body">
+                <div class="grid2">
+                  <label><span class="hint">Max turns</span><input type="number" min="1" id="maxTurns"></label>
+                  <label><span class="hint">Timeout (seconds)</span><input type="number" min="0" id="timeout"></label>
+                </div>
+                <label><span class="hint">File access</span>
+                  <select id="policy"><option value="read-only">Read-only outside /workspace</option><option value="read-write">Read and write</option></select></label>
+              </div></details>
+            <details id="d-prompt"><summary><b>Instructions</b><span class="sum" id="s-prompt"></span></summary>
+              <div class="body"><textarea id="sysPrompt" rows="6"></textarea></div></details>
+      </div>
+    </div>
+    <div class="vpanel" data-vp="json" hidden>
+      <textarea id="defJson" class="code" rows="22" spellcheck="false"></textarea>
+      <div class="hint" id="jsonErr"></div>
+    </div>
+    <div class="wfoot">
+      <button class="btn quiet" id="verCancel">Cancel</button>
+      <div class="spacer"></div>
+      <button class="btn" id="verUse" title="Run with these changes without saving a version">Use for this run only</button>
+      <button class="btn primary" id="verSave">Save version</button>
     </div>
   </div>
 </dialog>
@@ -601,14 +638,117 @@ async function loadAgents(select) {
     await onAgent();
   } catch (e) { $("agentHint").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
 }
+/* ---------------- versions: original + v1, v2… kept in the bucket ---------------- */
+let original = null, versionsList = [], curVersion = "original", versionsOk = false;
+const verUrl = (a, n) => `/api/agents/${encodeURIComponent(a)}/versions${n ? "/" + n : ""}`;
 async function onAgent() {
   const a = $("agent").value;
   if (!a) return;
   store.set("agent", a);
-  try { saved = (await api("/api/agents/" + encodeURIComponent(a))).definition; } catch (e) { toast(e.message); return; }
-  def = clone(saved); skills = [];
-  render(); loadSecrets(); loadRuns();
+  try { original = (await api("/api/agents/" + encodeURIComponent(a))).definition; } catch (e) { toast(e.message); return; }
+  skills = [];
+  await loadVersions(store.get("ver:" + a) || "original");
+  loadRuns();
 }
+async function loadVersions(want) {
+  const a = $("agent").value;
+  versionsOk = false; versionsList = [];
+  try { versionsList = (await api(verUrl(a))).versions; versionsOk = true; $("versionHint").textContent = ""; }
+  catch (e) {
+    $("versionHint").innerHTML = e.kind === "not_configured" || e.kind === "s3_denied"
+      ? `Versions are kept in your bucket: add an S3 credential in <a href="#" id="goAcctV">Account</a>.` : `<span class="bad">Versions: ${esc(e.message)}</span>`;
+    $("goAcctV")?.addEventListener("click", ev => { ev.preventDefault(); showTab("account"); });
+  }
+  $("version").innerHTML = `<option value="original">Original</option>` + versionsList.map(v => `<option value="${v.n}">${esc(v.label)}</option>`).join("");
+  $("version").value = versionsList.some(v => String(v.n) === String(want)) ? String(want) : "original";
+  await selectVersion($("version").value);
+}
+async function selectVersion(v) {
+  const a = $("agent").value;
+  curVersion = v; store.set("ver:" + a, v);
+  try { saved = v === "original" ? clone(original) : (await api(verUrl(a, v))).definition; }
+  catch (e) { toast(e.message); saved = clone(original); curVersion = "original"; $("version").value = "original"; }
+  def = clone(saved);
+  verButtons(); render(); renderRunModel(); loadSecrets();
+}
+function verButtons() {
+  const isV = curVersion !== "original";
+  $("verNew").disabled = !versionsOk; $("verEdit").disabled = !versionsOk || !isV; $("verDel").disabled = !versionsOk || !isV;
+  $("verEdit").title = isV ? "Change this version" : "The original can't be changed here: make a New version";
+}
+$("version").onchange = e => selectVersion(e.target.value);
+const versionLabel = () => (curVersion === "original" ? "original" : "v" + curVersion) + (changed(def, saved) ? "-changed" : "");
+
+/* model for this run: models of the same kind as the agent's model; the version's own model is the default */
+function renderRunModel() {
+  if (!def) return;
+  const cur = def.model?.model || "", own = saved?.model?.model;
+  const names = [...new Set([cur, own, ...chatModels()].filter(Boolean))];
+  $("runModel").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}${n === own ? " (this version's)" : ""}${modelServed(n) ? "" : ", not served right now"}</option>`).join("");
+  $("runModel").value = cur;
+  $("runModelHint").textContent = cur !== own ? `Runs with ${cur} instead of ${own}; the version itself is unchanged.` : "";
+}
+$("runModel").onchange = e => { def.model = { ...def.model, model: e.target.value }; render(); renderRunModel(); };
+
+/* the editor dialog: New copies the selected version; Edit changes it; JSON and UI edit the same definition */
+let edit = null;  // {mode, stash}
+function openEditor(mode, sectionId) {
+  const a = $("agent").value;
+  if (!a || !def) return;
+  edit = { mode, stash: { def: clone(def), saved: clone(saved) } };
+  const from = curVersion === "original" ? "the original" : "v" + curVersion;
+  def = clone(mode === "run" ? def : saved);  // New/Edit start from the saved version; "run" keeps this run's changes
+  $("verTitle").textContent = mode === "edit" ? `Edit v${curVersion} of ${a}` : mode === "new" ? `New version of ${a}` : `Setup for this run (${a})`;
+  $("verSub").textContent = mode === "new" ? `Starts as a copy of ${from}. Saved as v${(versionsList.at(-1)?.n || 0) + 1} in your bucket; the original is never changed.`
+    : mode === "edit" ? `Saving overwrites v${curVersion} in your bucket for everyone who uses it.` : `Changes apply to your runs until you pick another version. Save them as a version to keep them.`;
+  $("verSave").textContent = mode === "edit" ? `Save v${curVersion}` : "Save as new version";
+  $("verSave").disabled = !versionsOk;
+  verTab("ui"); render();
+  document.querySelectorAll("#setup details").forEach(d => d.open = d.id === sectionId);
+  $("verDlg").showModal();
+  if (sectionId) $(sectionId)?.scrollIntoView({ block: "nearest" });
+}
+function verTab(t) {
+  if (t === "ui" && !document.querySelector('[data-vp="json"]').hidden && !applyJsonText()) return;
+  document.querySelectorAll(".vtabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.vt === t));
+  document.querySelectorAll(".vpanel").forEach(p => p.hidden = p.dataset.vp !== t);
+  if (t === "json") $("defJson").value = JSON.stringify(def, null, 2);
+}
+function applyJsonText() {
+  try { def = JSON.parse($("defJson").value); $("jsonErr").textContent = ""; render(); return true; }
+  catch (e) { $("jsonErr").textContent = "Not valid JSON: " + e.message; $("jsonErr").className = "hint bad"; return false; }
+}
+document.querySelectorAll(".vtabs button").forEach(b => b.onclick = () => verTab(b.dataset.vt));
+function closeEditor(keep) {
+  if (!keep && edit) { def = edit.stash.def; saved = edit.stash.saved; }
+  edit = null; $("verDlg").close(); render(); renderRunModel(); loadSecrets();
+}
+$("verCancel").onclick = () => closeEditor(false);
+$("verDlg").addEventListener("cancel", e => { e.preventDefault(); closeEditor(false); });
+$("verUse").onclick = () => {
+  if (!document.querySelector('[data-vp="json"]').hidden && !applyJsonText()) return;
+  if (edit) saved = edit.stash.saved;  // the version stays as saved; this run carries the changes
+  closeEditor(true); toast("Using these changes for your runs (not saved)");
+};
+$("verSave").onclick = async () => {
+  if (!document.querySelector('[data-vp="json"]').hidden && !applyJsonText()) return;
+  const a = $("agent").value, n = edit?.mode === "edit" ? curVersion : null;
+  $("verSave").disabled = true; const label = $("verSave").textContent; $("verSave").textContent = "Saving…";
+  try {
+    const r = await api(verUrl(a, n), { definition: def });
+    edit = null; $("verDlg").close();
+    toast(`Saved v${r.n} of ${a}`);
+    await loadVersions(String(r.n));
+  } catch (e) { $("jsonErr").textContent = e.message; $("jsonErr").className = "hint bad"; verTab("json"); }
+  $("verSave").disabled = false; $("verSave").textContent = label;
+};
+$("verNew").onclick = () => openEditor("new");
+$("verEdit").onclick = () => openEditor("edit");
+$("verDel").onclick = async () => {
+  const a = $("agent").value, n = curVersion;
+  if (!await ask({ title: `Delete v${n} of ${a}?`, body: "It's removed from your bucket for everyone who uses it. Runs made with it keep their own copy. This can't be undone.", ok: `Delete v${n}`, danger: true })) return;
+  try { await api(verUrl(a, n) + "/delete", {}); toast(`Deleted v${n}`); await loadVersions("original"); } catch (e) { toast(e.message); }
+};
 $("agent").onchange = onAgent;
 $("browse").onclick = () => $("browseFile").click();
 let onOpened = null;  // first-run hook: called with the opened agent's name
@@ -680,9 +820,6 @@ function render() {
   // prompt
   $("sysPrompt").value = def.system_prompt || "";
   setSum("s-prompt", (def.system_prompt || "None").slice(0, 60), changed(def.system_prompt, saved.system_prompt));
-  // json
-  if (document.activeElement !== $("defJson")) $("defJson").value = JSON.stringify(def, null, 2);
-  $("jsonErr").textContent = "";
 }
 $("model").onchange = e => { def.model = { ...def.model, model: e.target.value }; render(); };
 $("tools").onchange = () => { def.tools = [...$("tools").querySelectorAll("input:checked")].map(i => i.value); render(); };
@@ -718,15 +855,6 @@ $("netAdd").onclick = () => {
 };
 $("policy").onchange = e => { def.policy = e.target.value; render(); };
 $("sysPrompt").onchange = e => { def.system_prompt = e.target.value; render(); };
-$("resetDef").onclick = () => { def = clone(saved); skills = []; render(); loadSecrets(); toast("Setup reset to the saved definition"); };
-$("applyJson").onclick = () => {
-  try { def = JSON.parse($("defJson").value); $("defJson").blur(); render(); loadSecrets(); toast("Definition applied"); }
-  catch (e) { $("jsonErr").textContent = "Not valid JSON: " + e.message; $("jsonErr").className = "hint bad"; }
-};
-$("saveAgent").onclick = async () => {
-  try { const d = JSON.parse($("defJson").value); const r = await api("/api/agents/import", { definition: d }); toast(`Saved ${r.name}`); loadAgents(r.name); }
-  catch (e) { $("jsonErr").textContent = e.message; $("jsonErr").className = "hint bad"; }
-};
 $("mcpAdd").onclick = async () => {
   $("mcpErr").textContent = "";
   const body = { definition: def, name: $("mcpName").value.trim(), url: $("mcpUrl").value.trim(),
@@ -811,7 +939,7 @@ async function loadSecrets() {
 /* models / tools */
 async function loadModels() {
   try { models = (await api("/api/models")).models; } catch { models = []; }
-  render();
+  render(); renderRunModel();
 }
 
 /* ---------------- history ---------------- */
@@ -820,7 +948,7 @@ async function loadRuns() {
   try {
     runs = (await api(`/api/runs?limit=20&agent=${encodeURIComponent(a)}`)).runs;
     $("runs").innerHTML = runs.length ? runs.map((r, i) => `<button class="run s-${esc(r.state)}" data-i="${i}" ${selectedRun === r.sandbox_id ? 'aria-current="true"' : ""} title="${esc(r.detail || r.state)}">
-      <span class="pip"></span><span><span class="t">${esc(r.state[0].toUpperCase() + r.state.slice(1))}</span> <span class="m">${esc(r.model || "")}</span></span><span class="m">${ago(r.created_at)}</span></button>`).join("")
+      <span class="pip"></span><span><span class="t">${esc(r.state[0].toUpperCase() + r.state.slice(1))}</span> <span class="m">${esc([r.version && r.version !== "original" ? r.version : "", r.model].filter(Boolean).join(" · "))}</span></span><span class="m">${ago(r.created_at)}</span></button>`).join("")
       : `<div class="hint">No runs yet. Write a task and run the agent.</div>`;
     $("runs").querySelectorAll(".run").forEach(b => b.onclick = () => openRun(runs[+b.dataset.i].sandbox_id));
   } catch (e) { $("runs").innerHTML = `<div class="hint bad">${esc(e.message)}</div>`; }
@@ -848,7 +976,7 @@ async function mountCompare(curId, curCreated) {
   }
   const cur = curCreated ? Date.parse(curCreated) : Date.now();
   const first = cands.find(r => Date.parse(r.created_at) < cur) || cands[0];
-  $("cmpPick").innerHTML = cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(ago(r.created_at))}, ${esc(r.model || "model unknown")}, ${esc(r.state)}</option>`).join("");
+  $("cmpPick").innerHTML = cands.map(r => `<option value="${esc(r.sandbox_id)}">${esc(ago(r.created_at))}, ${esc(r.version && r.version !== "original" ? r.version + ", " : "")}${esc(r.model || "model unknown")}, ${esc(r.state)}</option>`).join("");
   $("cmpPick").value = first.sandbox_id;
   $("cmpPick").onchange = e => loadCompare(e.target.value);
   await loadCompare(first.sandbox_id);
@@ -1050,10 +1178,14 @@ $("compare").onchange = () => { if (selectedRun && !$("run").disabled) openRun(s
 const NOT_CHAT = /embed|parakeet|pyannote|wavlm|emotion|titanet|ser-odyssey|whisper|tts/i;
 const chatModels = () => models.map(m => m.alias).filter(a => !NOT_CHAT.test(a));
 const modelServed = m => !models.length || models.some(x => x.alias === m);
-async function runWithModel(m) { def.model = { ...def.model, model: m }; render(); run(); }
+async function runWithModel(m) { def.model = { ...def.model, model: m }; render(); renderRunModel(); run(); }
 
 /* ---------------- help for known failures ---------------- */
-function openSetup(id) { showTab("run"); const d = $(id); d.open = true; d.scrollIntoView({ block: "center", behavior: "smooth" }); }
+function openSetup(id) {
+  showTab("run");
+  if (id === "d-model") { $("runModel").focus(); return; }
+  openEditor("run", id);
+}
 async function loginExpired() {
   const me = await loadAccount();
   return !me?.signed_in || (me.expires_at && Date.parse(me.expires_at) <= Date.now());
@@ -1138,7 +1270,8 @@ async function rerun(id) {
   }
   def = clone(memo.definition); skills = memo.skills.map(s => ({ ...s })); $("input").value = memo.input;
   selectedRun = id; render(); loadSecrets(); loadRuns(); showTab("run");
-  if (memo.note) { $("d-skills").open = true; return toast("Setup loaded. " + memo.note); }
+  renderRunModel();
+  if (memo.note) { openEditor("run", "d-skills"); return toast("Setup loaded. " + memo.note); }
   run();
 }
 async function run() {
@@ -1158,7 +1291,7 @@ async function run() {
       ok: alt ? `Run with ${alt}` : "Open Model" });
     if (!go) return;
     if (!alt) return openSetup("d-model");
-    def.model = { ...def.model, model: alt }; render();
+    def.model = { ...def.model, model: alt }; render(); renderRunModel();
   }
   const compare = $("compare").checked;
   const prevId = compare ? "picker" : null;
@@ -1173,7 +1306,7 @@ async function run() {
   $("run").disabled = true; $("run").textContent = "Running…";
   try {
     const sentDef = clone(def), sentSkills = skills.map(s => ({ ...s }));
-    const { job } = await api("/api/run", { agent, input, definition: def, skills: skills.map(s => ({ name: s.name, content: s.content })),
+    const { job } = await api("/api/run", { agent, input, definition: def, version: versionLabel(), skills: skills.map(s => ({ name: s.name, content: s.content })),
       secrets: Object.keys(runSecrets).length ? runSecrets : undefined });
     let next = 0, listed = false, sbId = null, lastErr = "";
     const finish = () => { clearInterval(polling); $("run").disabled = false; $("run").textContent = "Run agent"; loadRuns(); };
@@ -1308,7 +1441,7 @@ async function wFinish() {
   await loadAgents(W.agentName);
   // the chosen model applies as a change for this run when the agent uses the inference gateway
   if (def && W.model && /inference-gateway\./.test(def.model?.base_url || "") && def.model.model !== W.model) {
-    def.model = { ...def.model, model: W.model }; render();
+    def.model = { ...def.model, model: W.model }; render(); renderRunModel();
   }
   if (!$("input").value.trim()) $("input").value = SAMPLE_TASK[W.agentName] || GENERIC_TASK;
   $("input").focus();

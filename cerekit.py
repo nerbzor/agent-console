@@ -258,3 +258,46 @@ def login_model_secret(cere, defn, token):
     if not (m.get("credential") and token and DDC_GATEWAY_HINT in host):
         return None
     return cere.Secret.bearer(m["credential"], token, hosts=[host])
+
+
+# ---------- versions: copies of an agent's definition, shared through the bucket ----------
+# cere/agents/versions/<agent>/<agent>_v<N>.json. cere.Agent.list_bucket() skips keys with a "/" after
+# cere/agents/, so versions never show up as agents. `bucket` is the SDK's cere._s3.Bucket (or a fake in tests).
+VERSIONS_PREFIX = "cere/agents/versions/"
+_AGENT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def _version_dir(agent):
+    if not _AGENT_NAME.match(agent or ""):
+        raise ValueError("agent names use lower-case letters, digits and -")
+    return f"{VERSIONS_PREFIX}{agent}/"
+
+
+def version_key(agent, n):
+    return f"{_version_dir(agent)}{agent}_v{int(n)}.json"
+
+
+def list_versions(bucket, agent):
+    """Version numbers saved for the agent, ascending."""
+    d = _version_dir(agent)
+    pat = re.compile(re.escape(d + agent) + r"_v([1-9][0-9]{0,5})\.json$")
+    return sorted(int(m.group(1)) for k in bucket.list(d) if (m := pat.match(k)))
+
+
+def get_version(bucket, agent, n):
+    return json.loads(bucket.get(version_key(agent, n)))
+
+
+def save_version(bucket, agent, defn, n=None):
+    """Write a version; n=None makes a new one (highest + 1). The definition keeps the agent's name.
+    Returns the version number. Validation of the definition itself is the caller's (cere.Agent.from_dict)."""
+    if defn.get("name") != agent:
+        raise ValueError(f"a version of {agent} must keep name {agent!r} (found {defn.get('name')!r})")
+    if n is None:
+        n = max(list_versions(bucket, agent), default=0) + 1
+    bucket.put(version_key(agent, n), json.dumps(defn, indent=2).encode(), "application/json")
+    return int(n)
+
+
+def delete_version(bucket, agent, n):
+    bucket.delete(version_key(agent, n))

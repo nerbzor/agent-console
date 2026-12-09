@@ -130,6 +130,58 @@ class DepositBalance(unittest.TestCase):
                 cerekit.parse_balance_result(raw, self.OWNER)
 
 
+class FakeBucket:
+    def __init__(self):
+        self.objs = {}
+
+    def list(self, prefix):
+        return sorted(k for k in self.objs if k.startswith(prefix))
+
+    def get(self, key):
+        return self.objs[key]
+
+    def put(self, key, data, content_type):
+        self.objs[key] = data
+
+    def delete(self, key):
+        self.objs.pop(key, None)
+
+
+class Versions(unittest.TestCase):
+    def test_save_list_get_delete(self):
+        b = FakeBucket()
+        b.objs["cere/agents/t.json"] = b"{}"                       # the original: never touched
+        b.objs["cere/agents/versions/t-2/t-2_v9.json"] = b"{}"     # another agent's versions
+        self.assertEqual(cerekit.save_version(b, "t", BASE), 1)
+        self.assertEqual(cerekit.save_version(b, "t", {**BASE, "max_turns": 3}), 2)
+        self.assertEqual(cerekit.list_versions(b, "t"), [1, 2])
+        self.assertEqual(cerekit.get_version(b, "t", 2)["max_turns"], 3)
+        self.assertEqual(cerekit.save_version(b, "t", {**BASE, "max_turns": 4}, n=1), 1)  # overwrite in place
+        cerekit.delete_version(b, "t", 2)
+        self.assertEqual(cerekit.list_versions(b, "t"), [1])
+        self.assertEqual(cerekit.save_version(b, "t", BASE), 2)    # the top number is free again
+        self.assertIn("cere/agents/t.json", b.objs)
+        self.assertEqual(sorted(k for k in b.objs if k.startswith("cere/agents/versions/t/")),
+                         ["cere/agents/versions/t/t_v1.json", "cere/agents/versions/t/t_v2.json"])
+
+    def test_name_must_match_and_be_safe(self):
+        with self.assertRaises(ValueError):
+            cerekit.save_version(FakeBucket(), "other", BASE)
+        with self.assertRaises(ValueError):
+            cerekit.version_key("../x", 1)
+
+    def test_sdk_still_has_what_we_use(self):
+        try:
+            from cere import _s3
+            import cere
+        except ImportError:
+            self.skipTest("cere not installed")
+        self.assertEqual(_s3.AGENTS_PREFIX, "cere/agents/")
+        for m in ("list", "get", "put", "delete"):
+            self.assertTrue(callable(getattr(_s3.Bucket, m)), m)
+        self.assertTrue(cerekit.VERSIONS_PREFIX.startswith(_s3.AGENTS_PREFIX))
+
+
 class Starters(unittest.TestCase):
     def test_starters_validate_and_are_listed(self):
         try:

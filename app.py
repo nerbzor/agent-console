@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cere
 import cerekit
+from cere import _s3  # the SDK's S3 helper (pinned cere version; tests/test_cerekit.py guards the calls used)
 
 STATIC = Path(__file__).parent / "static"
 STARTERS = Path(__file__).parent / "agents"                          # bundled starter agents
@@ -209,6 +210,21 @@ def agent_secrets(defn, agent_name):
     return {"secrets": [{"name": n, **t, "stored": stored.get(n)} for n, t in targets.items()]}
 
 
+def _bucket():
+    return _s3.Bucket(cere.default_client().s3)
+
+
+def versions(agent):
+    return {"versions": [{"n": n, "label": f"v{n}"} for n in cerekit.list_versions(_bucket(), agent)]}
+
+
+def save_version(agent, defn, n=None):
+    a = cere.Agent.from_dict(defn)  # validates; ValueError lists every problem
+    if a.name != agent:
+        raise ValueError(f"keep the name {agent!r}: a version belongs to its agent")
+    return {"n": cerekit.save_version(_bucket(), agent, defn, n)}
+
+
 # ---------- runs ----------
 
 def _jsonable(obj):
@@ -247,7 +263,8 @@ def _run_job(job, agent_name, text, cfg):
             job["sandbox_id"] = sb.object_id
 
         res = agent.run(text, files=files or None, secrets=run_secrets,
-                        labels={"model": _label(defn["model"]["model"]), "via": "agent-console"},
+                        labels={"model": _label(defn["model"]["model"]), "via": "agent-console",
+                                "version": _label(cfg.get("version") or "original")},
                         on_event=lambda n, f: _push(job, n, f), on_sandbox=on_sandbox)
         job["sandbox_id"] = res.sandbox_id
         job["result"] = {"output": res.output, "error": res.error, "turns": res.turns,
@@ -267,7 +284,7 @@ def list_runs(agent=None, limit=20):
     for sb in cere.Sandbox.list(label=labels, limit=limit):
         oc = cere.run_outcome(sb)
         out.append({"sandbox_id": sb.object_id, "agent": sb.labels.get("cere.agent"),
-                    "model": sb.labels.get("model"), "state": oc.state, "detail": oc.detail,
+                    "model": sb.labels.get("model"), "version": sb.labels.get("version"), "state": oc.state, "detail": oc.detail,
                     "created_at": sb.created_at, "ended_at": sb.ended_at})
     return out
 
@@ -327,6 +344,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, fn())
         except cere.NotConfigured as e:
             self._send(400, {"error": str(e), "kind": "not_configured"})
+        except _s3.S3Error as e:
+            if e.status == 404:
+                self._send(404, {"error": "not found in the bucket"})
+            else:
+                kind = "s3_denied" if e.status == 403 else "s3"
+                self._send(502, {"error": f"bucket: {e}", "kind": kind})
         except (ValueError, RuntimeError) as e:
             self._send(400, {"error": str(e)})
         except KeyError as e:
@@ -352,6 +375,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._safe(lambda: {"secrets": cere.Secret.list()})
         if p == "/api/agents":
             return self._safe(list_agents)
+        if m := re.match(r"^/api/agents/([a-z0-9-]+)/versions$", p):
+            return self._safe(lambda: versions(m.group(1)))
+        if m := re.match(r"^/api/agents/([a-z0-9-]+)/versions/(\d+)$", p):
+            return self._safe(lambda: {"definition": cerekit.get_version(_bucket(), m.group(1), int(m.group(2)))})
         if p.startswith("/api/agents/"):
             name = p.split("/")[3]
             return self._safe(lambda: {"definition": load_agent(name).definition})
@@ -399,6 +426,12 @@ class Handler(BaseHTTPRequestHandler):
             "/api/account/model-key": lambda: _ok(cli("secret", "set", b.get("name") or "ddc-inference",
                                                       "--from-login")),
         }
+        if m := re.match(r"^/api/agents/([a-z0-9-]+)/versions(?:/(\d+))?(/delete)?$", p):
+            agent, n, dele = m.group(1), m.group(2), m.group(3)
+            if dele and n:
+                return self._safe(lambda: (cerekit.delete_version(_bucket(), agent, int(n)), {"ok": True})[1])
+            if not dele:
+                return self._safe(lambda: save_version(agent, b["definition"], int(n) if n else None))
         if p not in routes:
             return self._send(404, {"error": "not found"})
         self._safe(routes[p])
@@ -414,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
         agent, text = b.get("agent"), (b.get("input") or "").strip()
         if not agent or not text:
             raise ValueError("Pick an agent and write a task first")
-        cfg = {k: b.get(k) for k in ("definition", "skills", "secrets")}
+        cfg = {k: b.get(k) for k in ("definition", "skills", "secrets", "version")}
         if cfg["definition"]:
             cere.Agent.from_dict(cfg["definition"])  # validate before starting
         if cfg["secrets"] is not None and not isinstance(cfg["secrets"], dict):
