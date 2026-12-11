@@ -1,5 +1,9 @@
 # agent-console
 
+> **Moved.** This repo is archived; the bench now lives in the company repo at
+> [`CEF-AI/agent-catalog` → `agents/agent-console`](https://github.com/CEF-AI/agent-catalog/tree/feat/design-agents/agents/agent-console)
+> (on branch `feat/design-agents` until that merges to `main`). Changes go there.
+
 A local web bench for running and comparing [Cere](https://pypi.org/project/cere/) Dragon 1 agents in Cere sandboxes.
 Pick an agent, change its setup for one run (model, tools, MCP servers, skills, secrets, limits or the raw
 definition), run it, watch its events stream in, and compare it with an earlier run.
